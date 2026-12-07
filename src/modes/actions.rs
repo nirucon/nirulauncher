@@ -664,10 +664,11 @@ pub(crate) enum SwitchKind {
 impl SwitchKind {
     pub(crate) const ALL: [SwitchKind; 2] = [SwitchKind::Studio, SwitchKind::Swallow];
 
-    pub(crate) fn property(self) -> &'static str {
+    /// The root property from the NIRUX registry (nirux-ipc).
+    pub(crate) fn property(self) -> nirux_ipc::Prop {
         match self {
-            Self::Swallow => "_NIRUWM_SWALLOW",
-            Self::Studio => "_NIRUWM_STUDIO",
+            Self::Swallow => nirux_ipc::prop::WM_SWALLOW,
+            Self::Studio => nirux_ipc::prop::STUDIO,
         }
     }
 
@@ -681,17 +682,13 @@ impl SwitchKind {
 
 /// Read a switch from the root window (no child process).
 pub(crate) fn wm_switch(c: &RustConnection, root: Window, kind: SwitchKind) -> WmSwitch {
-    let Ok(atom) = intern(c, kind.property()) else {
+    let Ok(atoms) = nirux_ipc::Atoms::shared(c) else {
         return WmSwitch::Unsupported;
     };
-    let Some(reply) = c
-        .get_property(false, root, atom, AtomEnum::ANY, 0, 16)
-        .ok()
-        .and_then(|cookie| cookie.reply().ok())
-    else {
-        return WmSwitch::Unsupported;
-    };
-    WmSwitch::parse(&String::from_utf8_lossy(&reply.value))
+    match atoms.read_text(c, root, kind.property()) {
+        Ok(value) => WmSwitch::parse(value.as_deref().unwrap_or_default()),
+        Err(_) => WmSwitch::Unsupported,
+    }
 }
 
 /// The same switch through `niructl NAME status`, for listings without an

@@ -11,6 +11,8 @@
   `_NIRULAUNCHER_LOCK`, taken from the NIRUX registry (`nirux-ipc`). The
   window title and class (`NIRULANCHER`) are unchanged, so window rules and
   scripts that match them keep working.
+- The studio and swallow toggle rows read `_NIRUWM_STUDIO` and
+  `_NIRUWM_SWALLOW` through the same registry, interned once per run.
 
 ### Deprecated
 
