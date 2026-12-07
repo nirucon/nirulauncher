@@ -67,8 +67,15 @@ fn launch(mode: &str, sleep: u32) -> Fixture {
         bin.display(),
         std::env::var("PATH").unwrap_or_default()
     );
+    // `--dmenu` gets a pipe that stays open: lines are still arriving.
+    let stdin = if mode == "dmenu" {
+        Stdio::piped()
+    } else {
+        Stdio::inherit()
+    };
     let child = Command::new(env!("CARGO_BIN_EXE_nirulauncher"))
         .arg(format!("--{mode}"))
+        .stdin(stdin)
         .env("HOME", dir.join("home"))
         .env("XDG_CONFIG_HOME", dir.join("home/.config"))
         .env("XDG_DATA_HOME", dir.join("data"))
@@ -201,4 +208,11 @@ fn the_launcher_yields_to_the_lock_when_idle() {
 fn the_launcher_yields_to_an_older_lock_under_the_old_names() {
     handoff_as("actions", 3, OLD);
     handoff_as("apps", 0, OLD);
+}
+
+#[test]
+#[ignore = "requires a private X server without another window manager"]
+fn a_dmenu_menu_yields_to_the_lock() {
+    handoff("dmenu", 0);
+    handoff_as("dmenu", 0, OLD);
 }
