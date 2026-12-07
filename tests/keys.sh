@@ -5,6 +5,8 @@
 #
 # Usage: keys.sh /path/to/nirulauncher [DISPLAY_NUMBER]
 set -eu
+# F1 through XTest: older xdotool sends `key F1` as Alt+F1 (tests/presskey.py).
+presskey() { python3 -I "$(dirname "$0")/presskey.py" "$@"; }
 BIN=${1:?usage: keys.sh BIN [DISPLAY_NUMBER]}
 BIN=$(CDPATH='' cd -- "$(dirname "$BIN")" && pwd)/$(basename "$BIN")
 N=${2:-${XVFB_DISPLAY:-94}}
@@ -60,7 +62,7 @@ closed() { # NAME
 }
 
 start --apps
-xdotool key F1; sleep 0.15
+presskey F1; sleep 0.15
 xdotool key Escape; sleep 0.2
 alive || fail 'Escape on the help layer closed the launcher'
 xdotool key question; sleep 0.15
@@ -83,7 +85,7 @@ xdotool key ctrl+w
 closed 'Ctrl+W quits the Settings view'
 
 start --apps
-xdotool key F1; sleep 0.15
+presskey F1; sleep 0.15
 xdotool key ctrl+q
 closed 'Ctrl+Q quits from the help layer'
 

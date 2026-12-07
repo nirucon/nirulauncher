@@ -7,6 +7,8 @@
 #
 # Usage: dmenu.sh /path/to/nirulauncher [DISPLAY_NUMBER]
 set -eu
+# F1 through XTest: older xdotool sends `key F1` as Alt+F1 (tests/presskey.py).
+presskey() { python3 -I "$(dirname "$0")/presskey.py" "$@"; }
 BIN=${1:?usage: dmenu.sh BIN [DISPLAY_NUMBER]}
 BIN=$(CDPATH='' cd -- "$(dirname "$BIN")" && pwd)/$(basename "$BIN")
 N=${2:-${XVFB_DISPLAY:-95}}
@@ -151,7 +153,7 @@ xdotool key Return
 finish; expect 0 beta '-filter starts with text typed'
 
 start "$T/five"
-xdotool key F1
+presskey F1
 sleep 0.1
 xdotool key Escape
 sleep 0.2
