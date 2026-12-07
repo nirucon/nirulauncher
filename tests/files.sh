@@ -171,14 +171,14 @@ else
 fi
 
 printf '[files]\nbackend = "builtin"\n' > "$CONFIG"
-Xvfb :95 -screen 0 1280x800x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
+Xvfb ":${XVFB_DISPLAY:-95}" -screen 0 1280x800x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
 XVFB_PID=$!
 i=0
-while [ ! -S /tmp/.X11-unix/X95 ]; do
+while [ ! -S /tmp/.X11-unix/X${XVFB_DISPLAY:-95} ]; do
   i=$((i + 1)); [ "$i" -gt 100 ] && { cat "$T/xvfb.log"; exit 1; }
   sleep 0.05
 done
-export DISPLAY=:95
+export DISPLAY=":${XVFB_DISPLAY:-95}"
 
 window() { xdotool search --name '^NIRULANCHER$' 2>/dev/null | head -1; }
 open() {

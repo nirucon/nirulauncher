@@ -245,8 +245,10 @@ pub(crate) fn run(cfg: &Config) -> Result<()> {
             Event::ButtonPress(_) => break None,
             Event::KeyPress(key) => {
                 let sym = keymap.symbol(key.detail, key.state);
-                if sym == 0xff1b {
-                    break None; // Escape
+                if sym == 0xff1b
+                    || crate::stdkeys::is_quit(keymap.keysyms(key.detail), sym, key.state)
+                {
+                    break None; // Escape, Ctrl+Q, Ctrl+W
                 }
                 if sym == 0xff08 {
                     typed.pop(); // BackSpace

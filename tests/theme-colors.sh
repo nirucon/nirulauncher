@@ -3,7 +3,7 @@
 # Usage: theme-colors.sh /path/to/nirulauncher
 set -eu
 BIN="${1:?path to nirulauncher binary}"
-export DISPLAY=:92
+export DISPLAY=":${XVFB_DISPLAY:-92}"
 T=$(mktemp -d)
 XVFB=""
 LAUNCHER=""
@@ -13,10 +13,10 @@ cleanup() {
   rm -rf "$T"
 }
 trap cleanup EXIT INT TERM
-Xvfb :92 -screen 0 800x600x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
+Xvfb ":${XVFB_DISPLAY:-92}" -screen 0 800x600x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
 XVFB=$!
 i=0
-while [ ! -S /tmp/.X11-unix/X92 ]; do
+while [ ! -S /tmp/.X11-unix/X${XVFB_DISPLAY:-92} ]; do
   i=$((i + 1)); [ "$i" -gt 100 ] && { cat "$T/xvfb.log"; exit 1; }
   sleep 0.05
 done

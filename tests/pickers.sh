@@ -41,14 +41,14 @@ printf '#!/bin/sh\nprintf "%%s\\n" "fakeapp $*" >> "$LOG"\n' > "$T/bin/fakeapp"
 chmod +x "$T/bin/niructl" "$T/bin/fakeapp"
 printf '[{"hex":"#ff8800","time":1},{"hex":"#112233","time":0}]' > "$T/state/nirushot/colors.json"
 
-Xvfb :96 -screen 0 1280x800x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
+Xvfb ":${XVFB_DISPLAY:-96}" -screen 0 1280x800x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
 XVFB_PID=$!
 i=0
-while [ ! -S /tmp/.X11-unix/X96 ]; do
+while [ ! -S /tmp/.X11-unix/X${XVFB_DISPLAY:-96} ]; do
   i=$((i + 1)); [ "$i" -gt 100 ] && { cat "$T/xvfb.log"; exit 1; }
   sleep 0.05
 done
-export DISPLAY=:96 HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" \
+export DISPLAY=":${XVFB_DISPLAY:-96}" HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" \
   XDG_DATA_HOME="$T/data" XDG_STATE_HOME="$T/state" LOG="$T/log" \
   PATH="$T/bin:$PATH"
 : > "$LOG"

@@ -18,14 +18,14 @@ cleanup() {
 trap cleanup EXIT INT TERM
 fail() { echo "FAIL $*"; [ ! -f "$T/err" ] || cat "$T/err"; exit 1; }
 
-Xvfb :93 -screen 0 3840x1080x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
+Xvfb ":${XVFB_DISPLAY:-93}" -screen 0 3840x1080x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
 XVFB_PID=$!
 i=0
-while [ ! -S /tmp/.X11-unix/X93 ]; do
+while [ ! -S /tmp/.X11-unix/X${XVFB_DISPLAY:-93} ]; do
   i=$((i + 1)); [ "$i" -gt 100 ] && { cat "$T/xvfb.log"; exit 1; }
   sleep 0.05
 done
-export DISPLAY=:93
+export DISPLAY=":${XVFB_DISPLAY:-93}"
 export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/data"
 export XDG_STATE_HOME="$T/state" XDG_RUNTIME_DIR="$T/run"
 mkdir -p "$XDG_CONFIG_HOME/niruwm" "$XDG_DATA_HOME/applications" "$T/bin"

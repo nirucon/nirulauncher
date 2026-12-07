@@ -93,14 +93,14 @@ cat > "$T/keys.json" <<'JSON'
 JSON
 printf 'terminal = ["fake-term"]\n' > "$T/home/.config/nirulauncher/config.toml"
 
-Xvfb :91 -screen 0 1920x1080x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
+Xvfb ":${XVFB_DISPLAY:-91}" -screen 0 1920x1080x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
 XVFB_PID=$!
 i=0
-while [ ! -S /tmp/.X11-unix/X91 ]; do
+while [ ! -S /tmp/.X11-unix/X${XVFB_DISPLAY:-91} ]; do
   i=$((i + 1)); [ "$i" -gt 100 ] && { cat "$T/xvfb.log"; exit 1; }
   sleep 0.05
 done
-export DISPLAY=:91 HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/data" \
+export DISPLAY=":${XVFB_DISPLAY:-91}" HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/data" \
   XDG_DATA_DIRS="$T/sysdata" XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" \
   XDG_RUNTIME_DIR="$T/run" NIRU_UI_SCALE=1 NIRUPANEL_DEBUG=hits
 FULL_PATH="$T/bin:/usr/bin:/bin"

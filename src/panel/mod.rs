@@ -2749,6 +2749,10 @@ impl Panel {
         let shift = e.state.contains(KeyButMask::SHIFT);
         self.note.clear();
         let focused = self.targets.get(self.focus).copied();
+        // The suite's quit keys; Escape keeps its layers below.
+        if crate::stdkeys::is_quit(self.keymap.keysyms(e.detail), sym, e.state) {
+            return Ok(false);
+        }
         match sym {
             // Ctrl+C copies a computer's address, Ctrl+Shift+C its name.
             0x63 | 0x43 if ctrl => match focused {

@@ -1040,6 +1040,9 @@ fn run_overview(
             Event::KeyPress(key) => {
                 let sym = keymap.symbol(key.detail, key.state);
                 let shift = key.state.contains(KeyButMask::SHIFT);
+                if crate::stdkeys::is_quit(keymap.keysyms(key.detail), sym, key.state) {
+                    break Outcome::Closed;
+                }
                 let dir = match sym {
                     0xff1b => break Outcome::Closed,
                     0xff0d | 0xff8d => match pick(selected) {

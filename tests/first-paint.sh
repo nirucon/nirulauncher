@@ -37,14 +37,14 @@ PROVIDER
   chmod +x "$T/bin/$name"
 done
 
-Xvfb :97 -screen 0 1280x800x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
+Xvfb ":${XVFB_DISPLAY:-97}" -screen 0 1280x800x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
 XVFB_PID=$!
 i=0
-while [ ! -S /tmp/.X11-unix/X97 ]; do
+while [ ! -S /tmp/.X11-unix/X${XVFB_DISPLAY:-97} ]; do
   i=$((i + 1)); [ "$i" -gt 100 ] && { cat "$T/xvfb.log"; exit 1; }
   sleep 0.05
 done
-export DISPLAY=:97 HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" \
+export DISPLAY=":${XVFB_DISPLAY:-97}" HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" \
   XDG_DATA_HOME="$T/data" XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/home/.cache" \
   PROVIDER_LOG="$T/providers" NIRU_UI_SCALE=1 PATH="$T/bin:$PATH"
 

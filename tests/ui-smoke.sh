@@ -34,14 +34,14 @@ Name=Layout fixture $fixture
 Exec=$T/fakeapp $fixture
 DESKTOP
 done
-Xvfb :98 -screen 0 1280x800x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
+Xvfb ":${XVFB_DISPLAY:-98}" -screen 0 1280x800x24 -nolisten tcp -noreset >"$T/xvfb.log" 2>&1 &
 XVFB_PID=$!
 i=0
-while [ ! -S /tmp/.X11-unix/X98 ]; do
+while [ ! -S /tmp/.X11-unix/X${XVFB_DISPLAY:-98} ]; do
   i=$((i + 1)); [ "$i" -gt 100 ] && { cat "$T/xvfb.log"; exit 1; }
   sleep 0.05
 done
-export DISPLAY=:98 HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" \
+export DISPLAY=":${XVFB_DISPLAY:-98}" HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" \
   XDG_DATA_HOME="$T/data" ARGS_FILE="$T/args"
 "$BIN" --apps >"$T/out" 2>"$T/err" &
 LAUNCHER=$!

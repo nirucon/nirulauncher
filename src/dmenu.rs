@@ -12,22 +12,10 @@
 //! letters in order); lines that match equally well keep their input order,
 //! because the order of a script's list usually means something.
 
-use crate::stdkeys::{self, Standard};
+use crate::stdkeys::{self, KeyTable};
 use crate::*;
 use std::io::Write as _;
 use std::os::fd::AsRawFd as _;
-
-const XK_RETURN: u32 = 0xff0d;
-const XK_KP_ENTER: u32 = 0xff8d;
-const XK_BACKSPACE: u32 = 0xff08;
-const XK_TAB: u32 = 0xff09;
-const XK_ISO_LEFT_TAB: u32 = 0xfe20;
-const XK_HOME: u32 = 0xff50;
-const XK_UP: u32 = 0xff52;
-const XK_DOWN: u32 = 0xff54;
-const XK_PAGE_UP: u32 = 0xff55;
-const XK_PAGE_DOWN: u32 = 0xff56;
-const XK_END: u32 = 0xff57;
 
 /// Bytes read from standard input before the first frame. Enough for any
 /// ordinary menu (a few thousand short lines), so the window opens at its
@@ -523,6 +511,81 @@ fn choose_monitor(c: &RustConnection, root: Window, spec: Option<&str>) -> Rect 
     chosen.unwrap_or_else(at_pointer)
 }
 
+/// What a key does in the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    Help,
+    Close,
+    Quit,
+    Find,
+    Accept,
+    Typed,
+    PrintStay,
+    Mark,
+    MarkAll,
+    Cancel,
+    Down,
+    Up,
+    PageDown,
+    PageUp,
+    First,
+    Last,
+    Backspace,
+    DeleteWord,
+    Clear,
+}
+
+/// The menu's keys: the suite standard, then dmenu's and rofi's. The help
+/// layer is drawn from this table.
+fn key_table(opts: &Options) -> KeyTable<Act> {
+    let enter = if opts.multi {
+        "Print the marked lines, or the selected one"
+    } else if opts.password {
+        "Print the typed text"
+    } else {
+        "Print the selected line"
+    };
+    let typed = if opts.no_custom {
+        ""
+    } else {
+        "Print the typed text"
+    };
+    let map = stdkeys::with_standard(KeyTable::new(), Act::Help, Act::Close, Act::Quit, Act::Find)
+        .section("Choose")
+        .bind("Enter, ~KP_Enter", Act::Accept, enter)
+        .bind("Shift+Enter, ~Shift+KP_Enter", Act::Typed, typed);
+    let map = if opts.multi {
+        map.bind(
+            "Ctrl+Space, Ctrl+Enter, ~Ctrl+KP_Enter",
+            Act::Mark,
+            "Mark or unmark the line",
+        )
+        .bind(
+            "Ctrl+A",
+            Act::MarkAll,
+            "Mark every shown line, or unmark them",
+        )
+    } else {
+        map.bind(
+            "Ctrl+Enter, ~Ctrl+KP_Enter",
+            Act::PrintStay,
+            "Print the line and stay open",
+        )
+    };
+    map.bind("Ctrl+C, ~Ctrl+[", Act::Cancel, "Cancel")
+        .section("Move")
+        .bind("Down, Tab, Ctrl+N", Act::Down, "Next line")
+        .bind("Up, Shift+Tab, Ctrl+P", Act::Up, "Previous line")
+        .bind("PgDn", Act::PageDown, "Next page")
+        .bind("PgUp", Act::PageUp, "Previous page")
+        .bind("Home", Act::First, "First line")
+        .bind("End", Act::Last, "Last line")
+        .section("Edit")
+        .bind("Backspace, ~Ctrl+H", Act::Backspace, "Delete a character")
+        .bind("Ctrl+Backspace", Act::DeleteWord, "Delete a word")
+        .bind("Ctrl+U", Act::Clear, "Delete all the text")
+}
+
 /// How a run ends.
 #[derive(Debug, PartialEq)]
 enum Exit {
@@ -562,6 +625,10 @@ struct Dmenu {
     selected: usize,
     offset: usize,
     rows: usize,
+    /// Rows of the list, and of the help layer (the window grows to it).
+    list_rows: usize,
+    help_rows: usize,
+    monitor: Rect,
     width: u16,
     height: u16,
     row_height: i16,
@@ -577,6 +644,7 @@ struct Dmenu {
     preselect: bool,
     /// Enter pressed before any line matched while input was arriving.
     enter_after_load: Option<Accept>,
+    keys: KeyTable<Act>,
     help: bool,
     help_offset: usize,
     threads: usize,
@@ -659,18 +727,28 @@ impl Dmenu {
             limit
         };
         let monitor = choose_monitor(&c, root, opts.monitor.as_deref());
-        let header = row_height + padding * 2;
-        let footer = row_height;
         let width = cfg.width.min((monitor.w as i16).max(200) as u16);
-        let height = (header + footer + rows as i16 * row_height)
-            .min(monitor.h as i16)
-            .max(header + footer + row_height);
-        let x = (monitor.x + (monitor.w as i16 - width as i16) / 2).max(monitor.x);
-        let y = if opts.bottom {
-            (monitor.y + monitor.h as i16 - height).max(monitor.y)
-        } else {
-            (monitor.y + (monitor.h as i16 - height) / 2).max(monitor.y)
+        let keys = key_table(&opts);
+        // The help layer may need more rows than a short menu has: the
+        // window grows while it is open, so the frame is drawn that tall.
+        let help_rows = stdkeys::help_rows(&keys.help())
+            .len()
+            .min(cfg.max_rows.max(rows))
+            .max(rows);
+        let place = |rows: usize| -> (i16, i16) {
+            let height = (row_height + padding * 2 + row_height + rows as i16 * row_height)
+                .min(monitor.h as i16)
+                .max(row_height * 3 + padding * 2);
+            let y = if opts.bottom {
+                (monitor.y + monitor.h as i16 - height).max(monitor.y)
+            } else {
+                (monitor.y + (monitor.h as i16 - height) / 2).max(monitor.y)
+            };
+            (y, height)
         };
+        let (y, height) = place(rows);
+        let (_, tallest) = place(help_rows);
+        let x = (monitor.x + (monitor.w as i16 - width as i16) / 2).max(monitor.x);
         let win = c.generate_id()?;
         let gc = c.generate_id()?;
         let renderer = Renderer::new(
@@ -679,7 +757,7 @@ impl Dmenu {
             cfg.font_path.as_deref(),
             cfg.font_size,
             width,
-            height as u16,
+            tallest as u16,
         )?;
         c.create_window(
             0,
@@ -771,6 +849,9 @@ impl Dmenu {
             selected: 0,
             offset: 0,
             rows,
+            list_rows: rows,
+            help_rows,
+            monitor,
             width,
             height: height as u16,
             row_height,
@@ -782,6 +863,7 @@ impl Dmenu {
             enter_after_load: None,
             help: false,
             help_offset: 0,
+            keys,
             threads,
             dirty: true,
             mark_glyph,
@@ -1014,6 +1096,35 @@ impl Dmenu {
         }
     }
 
+    /// Open or close the help layer; a short menu grows while it is open.
+    fn set_help(&mut self, on: bool) {
+        if self.help == on {
+            return;
+        }
+        self.help = on;
+        self.help_offset = 0;
+        self.dirty = true;
+        self.rows = if on { self.help_rows } else { self.list_rows };
+        let height = (self.row_height * 2 + self.padding * 2 + self.rows as i16 * self.row_height)
+            .min(self.monitor.h as i16)
+            .max(self.row_height * 3 + self.padding * 2);
+        if height as u16 != self.height {
+            let y = if self.opts.bottom {
+                (self.monitor.y + self.monitor.h as i16 - height).max(self.monitor.y)
+            } else {
+                (self.monitor.y + (self.monitor.h as i16 - height) / 2).max(self.monitor.y)
+            };
+            self.height = height as u16;
+            let _ = self.c.configure_window(
+                self.win,
+                &ConfigureWindowAux::new()
+                    .y(i32::from(y))
+                    .height(u32::from(self.height)),
+            );
+        }
+        self.reveal();
+    }
+
     fn move_selection(&mut self, delta: i64) {
         if self.help {
             let max = self.help_rows().len().saturating_sub(self.rows);
@@ -1126,13 +1237,14 @@ impl Dmenu {
                 match e.detail {
                     4 | 6 => self.move_selection(-1),
                     5 | 7 => self.move_selection(1),
-                    _ if !self.help => {
+                    // A click closes the help layer, never acts under it.
+                    _ if self.help => self.set_help(false),
+                    _ => {
                         if let Some(at) = self.row_at(e.event_y) {
                             self.selected = at;
                             return Ok(self.accept(Accept::Selection));
                         }
                     }
-                    _ => {}
                 }
             }
             Event::Expose(e) if e.count == 0 => self.dirty = true,
@@ -1176,101 +1288,77 @@ impl Dmenu {
                 compose::Compose::Composing | compose::Compose::Cancelled => return None,
             }
         };
-        let ctrl = state.contains(KeyButMask::CONTROL);
-        let shift = state.contains(KeyButMask::SHIFT);
+        let ev = stdkeys::key_ev(self.keymap.keysyms(keycode), key, state);
         let field_empty = self.query.is_empty() && !self.opts.password;
-        match stdkeys::standard(key, ctrl, field_empty) {
-            Some(Standard::Help) => {
-                self.help = !self.help;
-                self.help_offset = 0;
-                self.dirty = true;
-                return None;
-            }
-            Some(Standard::Close) => {
-                if self.help {
-                    self.help = false;
-                    self.dirty = true;
+        let act = if stdkeys::typed_in_field(&ev, field_empty) {
+            None
+        } else {
+            self.keys.lookup(&ev)
+        };
+        if self.help {
+            // The help layer: keys that close it, scroll it or quit; text
+            // closes it and is typed.
+            match act {
+                Some(Act::Help | Act::Close | Act::Find | Act::Accept) => {
+                    self.set_help(false);
                     return None;
                 }
-                return Some(Exit::Cancel);
+                Some(Act::Quit | Act::Cancel) => return Some(Exit::Cancel),
+                Some(Act::Down) => self.move_selection(1),
+                Some(Act::Up) => self.move_selection(-1),
+                Some(Act::PageDown) => self.move_selection(self.rows.max(1) as i64),
+                Some(Act::PageUp) => self.move_selection(-(self.rows.max(1) as i64)),
+                _ => {}
             }
-            Some(Standard::Quit) => return Some(Exit::Cancel),
-            Some(Standard::Find) => {
-                self.help = false;
-                self.dirty = true;
+            if act.is_some() {
                 return None;
             }
-            None => {}
         }
-        match key {
-            XK_RETURN | XK_KP_ENTER if self.help => {
-                self.help = false;
-                self.dirty = true;
-            }
-            XK_RETURN | XK_KP_ENTER if ctrl => {
-                if self.opts.multi {
-                    self.toggle_mark();
-                } else {
-                    self.print_and_stay();
-                }
-            }
-            XK_RETURN | XK_KP_ENTER => {
-                let accept = if shift {
-                    Accept::Typed
-                } else {
-                    Accept::Selection
-                };
+        match act {
+            Some(Act::Help) => self.set_help(true),
+            Some(Act::Close | Act::Quit | Act::Cancel) => return Some(Exit::Cancel),
+            // The search field is always active.
+            Some(Act::Find) => {}
+            Some(Act::Accept) => {
                 // Enter before any line matched, while lines still arrive,
                 // waits for them (Shift+Enter never needs to).
-                if accept == Accept::Selection
-                    && !self.eof
-                    && self.hits.is_empty()
-                    && !self.opts.password
-                {
-                    self.enter_after_load = Some(accept);
+                if !self.eof && self.hits.is_empty() && !self.opts.password {
+                    self.enter_after_load = Some(Accept::Selection);
                     self.dirty = true;
                     return None;
                 }
-                return self.accept(accept);
+                return self.accept(Accept::Selection);
             }
-            // Ctrl+C and Ctrl+[ cancel, as in rofi and dmenu.
-            0x63 | 0x5b if ctrl => return Some(Exit::Cancel),
-            0x20 if ctrl && self.opts.multi => self.toggle_mark(),
-            0x61 if ctrl && self.opts.multi => self.mark_all(),
-            0x6e if ctrl => self.move_selection(1),
-            0x70 if ctrl => self.move_selection(-1),
-            0x75 if ctrl => {
-                self.query.clear();
-                self.refilter();
-            }
-            0x68 if ctrl => {
+            Some(Act::Typed) => return self.accept(Accept::Typed),
+            Some(Act::PrintStay) => self.print_and_stay(),
+            Some(Act::Mark) => self.toggle_mark(),
+            Some(Act::MarkAll) => self.mark_all(),
+            Some(Act::Down) => self.move_selection(1),
+            Some(Act::Up) => self.move_selection(-1),
+            Some(Act::PageDown) => self.move_selection(self.rows.max(1) as i64),
+            Some(Act::PageUp) => self.move_selection(-(self.rows.max(1) as i64)),
+            Some(Act::First) => self.move_selection(-(self.hits.len() as i64)),
+            Some(Act::Last) => self.move_selection(self.hits.len() as i64),
+            Some(Act::Backspace) => {
                 self.query.pop();
                 self.refilter();
             }
-            XK_BACKSPACE => {
-                if ctrl {
-                    delete_word(&mut self.query);
-                } else {
-                    self.query.pop();
-                }
+            Some(Act::DeleteWord) => {
+                delete_word(&mut self.query);
                 self.refilter();
             }
-            XK_UP => self.move_selection(-1),
-            XK_DOWN => self.move_selection(1),
-            XK_TAB => self.move_selection(if shift { -1 } else { 1 }),
-            XK_ISO_LEFT_TAB => self.move_selection(-1),
-            XK_PAGE_UP => self.move_selection(-(self.rows.max(1) as i64)),
-            XK_PAGE_DOWN => self.move_selection(self.rows.max(1) as i64),
-            XK_HOME => self.move_selection(-(self.hits.len() as i64)),
-            XK_END => self.move_selection(self.hits.len() as i64),
-            _ if !ctrl && is_text_key(key) => {
+            Some(Act::Clear) => {
+                self.query.clear();
+                self.refilter();
+            }
+            None if !ev.ctrl && !ev.alt && is_text_key(key) => {
                 if let Some(ch) = key_char(key) {
-                    self.help = false;
+                    self.set_help(false);
                     self.query.push(ch);
                     self.refilter();
                 }
             }
-            _ => {}
+            None => {}
         }
         if self.opts.auto_select && self.eof && self.hits.len() == 1 && !self.query.is_empty() {
             return self.accept(Accept::Selection);
@@ -1288,35 +1376,9 @@ impl Dmenu {
         (line < self.rows && index < self.hits.len()).then_some(index)
     }
 
-    /// The rows of the help layer.
-    fn help_rows(&self) -> Vec<(&'static str, &'static str)> {
-        let mut rows = vec![(
-            "Enter",
-            if self.opts.multi {
-                "Print the marked lines, or the selected one"
-            } else if self.opts.password {
-                "Print the typed text"
-            } else {
-                "Print the selected line"
-            },
-        )];
-        if !self.opts.no_custom {
-            rows.push(("Shift+Enter", "Print the typed text"));
-        }
-        if self.opts.multi {
-            rows.push(("Ctrl+Space, Ctrl+Enter", "Mark or unmark the line"));
-            rows.push(("Ctrl+A", "Mark all shown lines, or unmark them"));
-        } else {
-            rows.push(("Ctrl+Enter", "Print the line and stay open"));
-        }
-        rows.extend([
-            ("Up, Down, Tab, Ctrl+N, Ctrl+P", "Move"),
-            ("PgUp, PgDn, Home, End", "Page, first, last"),
-            ("Ctrl+Backspace, Ctrl+U", "Delete a word, all text"),
-            ("Ctrl+C", "Cancel"),
-        ]);
-        rows.extend(stdkeys::HELP_ROWS);
-        rows
+    /// The rows of the help layer, from the key table.
+    fn help_rows(&self) -> Vec<(String, &'static str)> {
+        stdkeys::help_rows(&self.keys.help())
     }
 
     fn draw(&mut self) -> Result<()> {
@@ -1411,7 +1473,7 @@ impl Dmenu {
         } else if let Some(message) = &self.opts.message {
             message.clone()
         } else if self.help {
-            "Esc or F1 closes the keys".to_string()
+            "Esc, F1 or ? closes the keys · ↑↓ scroll".to_string()
         } else if self.opts.multi {
             format!(
                 "{} marked · Ctrl+Space marks · Enter prints · F1 keys · Esc cancels",
@@ -1592,45 +1654,23 @@ impl Dmenu {
     }
 
     fn draw_help(&mut self, header_h: i16, columns: i16) -> Result<()> {
-        let pal = self.palette;
-        let pad = self.padding;
-        let row = self.row_height;
-        let advance = self.renderer.advance.max(1);
         let rows = self.help_rows();
-        let key_cols = rows
-            .iter()
-            .map(|(keys, _)| keys.chars().count())
-            .max()
-            .unwrap_or(0)
-            .min(columns as usize / 2) as i16;
-        for (line, (keys, what)) in rows
-            .iter()
-            .skip(self.help_offset)
-            .take(self.rows)
-            .enumerate()
-        {
-            let baseline =
-                header_h + line as i16 * row + row / 2 + self.renderer.line_height / 2 - 2;
-            self.renderer.line(
-                &self.c,
-                self.gc,
-                pad,
-                baseline,
-                &truncate(keys, key_cols.max(1)),
-                pal.accent,
-                pal.background,
-            )?;
-            self.renderer.line(
-                &self.c,
-                self.gc,
-                pad + (key_cols + 2) * advance,
-                baseline,
-                &truncate(what, (columns - key_cols - 2).max(1)),
-                pal.foreground,
-                pal.background,
-            )?;
-        }
-        Ok(())
+        let layout = stdkeys::HelpLayout {
+            top: header_h,
+            row_height: self.row_height,
+            padding: self.padding,
+            columns,
+            rows: self.rows,
+            offset: self.help_offset,
+        };
+        stdkeys::draw_help(
+            &mut self.renderer,
+            &self.c,
+            self.gc,
+            &self.palette,
+            &rows,
+            &layout,
+        )
     }
 }
 
@@ -1775,6 +1815,29 @@ mod tests {
         assert!(parse(&args(&["--bogus"])).is_err());
         assert!(parse(&args(&["stray"])).is_err());
         assert!(parse(&args(&["--sep", "ab"])).is_err());
+    }
+
+    #[test]
+    fn the_key_tables_are_sound() {
+        for opts in [
+            Options::default(),
+            Options {
+                multi: true,
+                ..Options::default()
+            },
+            Options {
+                password: true,
+                no_custom: true,
+                ..Options::default()
+            },
+        ] {
+            let map = key_table(&opts);
+            assert!(map.problems().is_empty(), "{:?}", map.problems());
+        }
+        let help = stdkeys::help_rows(&key_table(&Options::default()).help());
+        assert_eq!(help[0].0, "General");
+        assert!(help.iter().any(|(k, _)| k == "?, F1"));
+        assert!(help.iter().any(|(k, _)| k == "Ctrl+Enter"));
     }
 
     #[test]

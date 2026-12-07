@@ -89,6 +89,11 @@ pub(crate) struct Ui {
     /// Text to paste into the previous window once this one has closed.
     pub(crate) paste_after: Option<String>,
     pub(crate) closed: bool,
+    /// The help layer (`?`/F1) is open, scrolled by `help_offset` rows.
+    pub(crate) help: bool,
+    pub(crate) help_offset: usize,
+    /// The suite's standard keys (`nirukit::keys`).
+    pub(crate) std_keys: crate::stdkeys::KeyTable<crate::stdkeys::Standard>,
 }
 
 pub(crate) fn intern(c: &RustConnection, name: &str) -> Result<Atom> {
@@ -373,6 +378,9 @@ impl Ui {
             files: Default::default(),
             paste_after: None,
             closed: false,
+            help: false,
+            help_offset: 0,
+            std_keys: crate::stdkeys::standard_keys(),
             items,
             filtered,
             usage,
@@ -561,9 +569,24 @@ impl Ui {
             colour,
             pal.surface,
         )?;
-        let visible = self
-            .rows
-            .min(self.filtered.len().saturating_sub(self.offset));
+        let visible = if self.help {
+            0
+        } else {
+            self.rows
+                .min(self.filtered.len().saturating_sub(self.offset))
+        };
+        if self.help {
+            let rows = crate::stdkeys::help_rows(&crate::stdkeys::launcher_keys(self).help());
+            let layout = crate::stdkeys::HelpLayout {
+                top: header_h,
+                row_height: row,
+                padding: pad,
+                columns: ((self.width as i16 - pad * 2) / self.renderer.advance.max(1)).max(1),
+                rows: self.rows,
+                offset: self.help_offset,
+            };
+            crate::stdkeys::draw_help(&mut self.renderer, &self.c, self.gc, &pal, &rows, &layout)?;
+        }
         for line in 0..visible {
             let index = self.filtered[self.offset + line];
             let item = self.items[index].clone();
@@ -728,7 +751,7 @@ impl Ui {
             self.renderer
                 .line(&self.c, self.gc, dx, baseline, &detail, detail_colour, bg)?;
         }
-        if self.filtered.is_empty() && self.no_match_state() {
+        if self.filtered.is_empty() && self.no_match_state() && !self.help {
             let width = ((self.width as i16 - pad * 2) / self.renderer.advance.max(1)).max(1);
             for (line, text) in no_match_lines(&self.query).iter().enumerate() {
                 let y = header_h + line as i16 * row;
@@ -744,7 +767,9 @@ impl Ui {
                 )?;
             }
         }
-        let footer = if let Some(action) = &self.confirm {
+        let footer = if self.help {
+            "Esc, F1 or ? closes the keys · ↑↓ scroll".to_string()
+        } else if let Some(action) = &self.confirm {
             format!(
                 "Press Enter again to {} · Esc cancels",
                 match action {
@@ -1549,6 +1574,7 @@ impl Ui {
         self.offset = 0;
         self.error.clear();
         self.files.reset();
+        self.help = false;
         if mode == "files" {
             crate::modes::files::prefetch(&self.cfg.files);
             self.refilter();
@@ -1995,6 +2021,14 @@ impl Ui {
                     // A notice from the last action lasts until the next key,
                     // so the footer returns to the normal hint by itself.
                     self.error.clear();
+                    match self.standard_key(e.detail, key, e.state)? {
+                        StdOutcome::Handled => continue,
+                        StdOutcome::Quit => {
+                            self.close()?;
+                            return Ok(());
+                        }
+                        StdOutcome::Pass => {}
+                    }
                     if e.state.contains(KeyButMask::CONTROL) && key == 0x72 && self.mode == "wifi" {
                         self.start_wifi_job("Scanning for networks…".into(), || Ok(()))?;
                         continue;
@@ -2164,7 +2198,11 @@ impl Ui {
                     }
                 }
                 Event::ButtonPress(e) => {
-                    if e.event == self.win {
+                    if e.event == self.win && self.help {
+                        // A click closes the help layer, never acts under it.
+                        self.help = false;
+                        self.draw()?;
+                    } else if e.event == self.win {
                         if matches!(e.detail, 4 | 6) {
                             self.move_selection(-1);
                             self.draw()?;
@@ -2213,6 +2251,74 @@ impl Ui {
         }
     }
 
+    /// The suite's standard keys (`?`/F1 help, Esc closes the help layer
+    /// first, Ctrl+Q/Ctrl+W quit, Ctrl+F find) and the keys of the open help
+    /// layer. Everything else is the view's own and passes through.
+    pub(crate) fn standard_key(
+        &mut self,
+        keycode: u8,
+        key: u32,
+        state: KeyButMask,
+    ) -> Result<StdOutcome> {
+        use crate::stdkeys::{self, Standard};
+        let ev = stdkeys::key_ev(self.keymap.keysyms(keycode), key, state);
+        // In the free-text views `?` is always text.
+        let free_text = self.web_mode
+            || matches!(
+                self.mode.as_str(),
+                "note" | "agent" | "share-pair" | "search"
+            );
+        let field_empty = self.query.is_empty() && !free_text;
+        let standard = if stdkeys::typed_in_field(&ev, field_empty) {
+            None
+        } else {
+            self.std_keys.lookup(&ev)
+        };
+        if self.help {
+            let page = self.rows.max(1) as i64;
+            let scroll = match key {
+                0xff52 => Some(-1),
+                0xff54 | 0xff09 => Some(1),
+                0xff55 => Some(-page),
+                0xff56 => Some(page),
+                _ => None,
+            };
+            if let Some(delta) = scroll {
+                let rows = stdkeys::help_rows(&stdkeys::launcher_keys(self).help()).len();
+                let max = rows.saturating_sub(self.rows) as i64;
+                self.help_offset = (self.help_offset as i64 + delta).clamp(0, max) as usize;
+                self.draw()?;
+                return Ok(StdOutcome::Handled);
+            }
+            match standard {
+                Some(Standard::Quit) => return Ok(StdOutcome::Quit),
+                Some(_) => {}
+                // Text closes the help and is typed; other keys only close.
+                None if !ev.ctrl && !ev.alt && is_text_key(key) => {
+                    self.help = false;
+                    return Ok(StdOutcome::Pass);
+                }
+                None => {}
+            }
+            self.help = false;
+            self.draw()?;
+            return Ok(StdOutcome::Handled);
+        }
+        match standard {
+            Some(Standard::Help) => {
+                self.help = true;
+                self.help_offset = 0;
+                self.draw()?;
+                Ok(StdOutcome::Handled)
+            }
+            Some(Standard::Quit) => Ok(StdOutcome::Quit),
+            // The search field is always active.
+            Some(Standard::Find) => Ok(StdOutcome::Handled),
+            // Escape keeps the view's own order of layers below.
+            Some(Standard::Close) | None => Ok(StdOutcome::Pass),
+        }
+    }
+
     pub(crate) fn row_at(&self, y: i16) -> Option<usize> {
         let header = self.row_height + self.padding * 2;
         if y < header {
@@ -2225,6 +2331,13 @@ impl Ui {
         let index = self.offset + line;
         (index < self.filtered.len()).then_some(index)
     }
+}
+
+/// What [`Ui::standard_key`] did with a key.
+pub(crate) enum StdOutcome {
+    Handled,
+    Quit,
+    Pass,
 }
 
 /// What a row shows before its name: an emoji bitmap, a symbol drawn with
