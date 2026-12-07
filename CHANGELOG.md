@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (p5-launcher)
+## 0.26.0 (2026-12-07)
 
 Version 0.26.0. Needs NIRUKIT 0.6.0 (`nirukit::keys`); the branch builds
 against it with `--config "patch.'https://github.com/nirucon/nirukit'.nirukit.path='...'"`
