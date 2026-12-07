@@ -125,6 +125,14 @@ Inside the launcher: ↑/↓ and Tab move, PageUp/PageDown page, Home/End jump,
 Enter opens, Escape closes, Ctrl+Backspace deletes a word, Ctrl+P pins or
 unpins a row and Ctrl+S saves an app or command row as a NIRU Action.
 
+The keys every NIRUX app shares work here too: `F1` (or `?` while the
+search field is empty) shows the keys of the open view, Escape closes that
+help layer before the window, Ctrl+Q and Ctrl+W quit, and Ctrl+F returns to
+the search field (it is always active). `/` stays text: it starts a file
+search. In the quick note, the OpenCode prompt and web search `?` is always
+text. NIRUPANEL, the overview and window hints also quit on Ctrl+Q and
+Ctrl+W.
+
 Each view can be opened directly:
 
 | Option | View |
@@ -160,6 +168,74 @@ Each view can be opened directly:
 Non-interactive helpers: `--list`, `--list-actions`, `--list-search`,
 `--wifi-status`, `--wifi-scan`, `--wired-status`, `--list-files QUERY`,
 `--check-config` and `--version`.
+
+### In scripts: `--dmenu` (dmenu and rofi -dmenu)
+
+`nirulauncher --dmenu` reads lines from standard input, shows them in the
+launcher's window (same theme, font and size), and prints the chosen line.
+Escape exits with status 1, as dmenu and rofi do, so existing scripts work
+when `dmenu` or `rofi -dmenu` is replaced by it:
+
+```sh
+choice=$(printf 'Lock\nLog out\nReboot\n' | nirulauncher --dmenu -p 'Session:') || exit
+pass=$(nirulauncher --dmenu --password -p 'Password:' < /dev/null)
+files=$(ls | nirulauncher --dmenu --multi)
+```
+
+`./install.sh` also installs `nirudmenu`, a link that is the same as
+`nirulauncher --dmenu`, so `ln -s "$(command -v nirudmenu)" ~/.local/bin/dmenu`
+makes old scripts use it unchanged. Matching is the launcher's: every word
+must match, and an exact line, then the start, a word, text inside the
+line, and last the letters in order rank first, with accents folded (`cafe`
+finds `Café`). Lines that match equally well keep their input order.
+Input is streamed: the window is up within a few milliseconds and a list of
+100 000 lines arrives while you type.
+
+Keys: Enter prints the selected line (or the typed text when nothing
+matches), Shift+Enter prints the typed text, Ctrl+Enter prints the line and
+stays open, F1 shows the keys, Escape cancels. With `--multi`, Ctrl+Space
+or Ctrl+Enter marks a line, Ctrl+A marks every shown line, and Enter prints
+the marked lines in input order. Up, Down, Tab, Ctrl+N, Ctrl+P, PageUp,
+PageDown, Home and End move; Backspace, Ctrl+H, Ctrl+Backspace and Ctrl+U
+edit; Ctrl+C cancels.
+
+| Option | Meaning | dmenu | rofi -dmenu |
+|---|---|---|---|
+| `-p TEXT`, `--prompt TEXT` | Prompt before the search field | `-p` | `-p` |
+| `-l N`, `--lines N` | Rows in the list (default: `max_rows`; fewer when the input is shorter) | `-l` | `-l` |
+| `-i` | Case-insensitive (the default here) | `-i` | `-i` |
+| `--case-sensitive` | Case-sensitive, accents not folded | default | `-case-sensitive` |
+| `--multi` | Multi-select | Ctrl+Enter | `-multi-select` |
+| `--password` | Hide the typed text and print it | patch | `-password` |
+| `--index` | Print the 0-based index | | `-format i` |
+| `--format FMT` | `s` text, `i` index, `d` 1-based index, `q` quoted text, `f` typed text, `F` quoted typed text (typed text has index -1) | | `-format` |
+| `-m N\|NAME`, `--mon`, `--monitor` | Monitor by number (0 is the primary) or RandR name; negative or unset: the monitor with the pointer | `-m` | `-m` |
+| `-b` | At the bottom of the monitor | `-b` | |
+| `--selected-row N` | Preselect line N (0-based) | | `-selected-row` |
+| `--select TEXT` | Preselect the first line equal to TEXT (else the first containing it) | | `-select` |
+| `--filter TEXT` | Start with TEXT typed | | `-filter` |
+| `--mesg TEXT` | A message in the footer | | `-mesg` |
+| `--no-custom` | Only lines from the list can be chosen | | `-no-custom`, `-only-match` |
+| `--auto-select` | Choose the only remaining line by itself | | `-auto-select` |
+| `--sep C` | Line separator (`\n` by default, `\0` for NUL) | | `-sep` |
+| `--window-title TEXT` | The window title (default `NIRULANCHER`, which window rules match) | | `-window-title` |
+
+Each option also works with one dash (`-multi-select`, `-format`) or two,
+and long options take `--name=value`. Accepted and ignored, because the
+look comes from the NIRUX theme: dmenu's `-f -fn -nb -nf -sb -sf -w` (and
+the `-nhb -nhf -shb -shf -c -x -y` patches) and rofi's `-dmenu -theme
+-theme-str -font -matching -a -u -location -width -sync -markup-rows
+-no-fixed-num-lines -normal-window -kb-*`. Not supported: dmenu's one-line
+horizontal bar (the list is always vertical; `-l 0` gives the default
+list), embedding with `-w`, pasting the selection with Ctrl+Y or
+Shift+Insert, rofi's modes other than `-dmenu`, its icons, markup and
+custom keys that exit with status 10 to 28. Unknown options are an error
+(status 2), as are a missing display and other failures.
+
+While a menu is open it owns the launcher's name, so NIRULOCK closes it
+(status 1) before it locks and `Super+P` brings it forward instead of
+opening a second window; when a launcher is already open the menu still
+works.
 
 **Workspace overview (`Super+E`).** A NIRUWM with the overview saves a small
 picture of each tag when you leave it and, on Super+E, writes the state of
@@ -474,7 +550,15 @@ sh tests/theme-colors.sh target/release/nirulauncher
 sh tests/first-paint.sh target/release/nirulauncher   # 150 ms first paint, memoized providers
 sh tests/event-sounds.sh target/release/nirulauncher  # Sound view through a fake nirux
 sh tests/files.sh target/release/nirulauncher         # file search, every backend
+sh tests/dmenu.sh target/release/nirulauncher         # --dmenu end to end
+sh tests/keys.sh target/release/nirulauncher          # the suite's standard keys
+sh tests/golden.sh target/release/nirulauncher OUT    # golden images, four themes
+cargo build --release --example first_frame
+sh tests/first-frame.sh target/release/nirulauncher target/release/examples/first_frame
 ```
+
+The Xvfb tests take the display number as `XVFB_DISPLAY` (or a second
+argument for the newer ones), so several can run side by side.
 
 ## Status, disclaimer and how it's made
 

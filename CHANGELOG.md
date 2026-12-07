@@ -1,5 +1,56 @@
 # Changelog
 
+## Unreleased (p5-launcher)
+
+Version 0.26.0. Needs NIRUKIT 0.6.0 (`nirukit::keys`); the branch builds
+against it with `--config "patch.'https://github.com/nirucon/nirukit'.nirukit.path='...'"`
+until NIRUKIT 0.6.0 is tagged and `Cargo.toml` points at it. Works with
+the NIRULOCK and NIRUWM of 0.25.0's release.
+
+### Added
+
+- **`nirulauncher --dmenu`**, a drop-in for `dmenu` and `rofi -dmenu` in
+  scripts: lines from standard input, the chosen line on standard output,
+  status 1 on Escape. Prompt, rows, case, multi-select, password, index and
+  rofi's `-format`, monitor by number or name, bottom placement, preselect
+  by row or text, an initial filter, a message, no custom input,
+  auto-select and NUL separators; Shift+Enter prints the typed text and
+  Ctrl+Enter prints a line and stays open, as in dmenu. Matching is the
+  launcher's (accents folded), with input order kept among equal matches.
+  The README lists which dmenu and rofi options are supported, ignored and
+  not supported. The window is the launcher's, and NIRULOCK closes it
+  before it locks.
+- **`nirudmenu`**, a link `install.sh` creates: the same as
+  `nirulauncher --dmenu`.
+- **Fast with huge input.** Standard input is streamed: the window does not
+  wait for it, a long list fills in while you type, and a search of 100 000
+  lines is split over the CPU cores. Start to first frame in a private Xvfb
+  (DAMAGE-timed, median of 30 interleaved runs): 1.02 ms with 10 lines,
+  1.18 ms with 100 000 lines from a file or a pipe, against 4.52 ms for the
+  Apps view (4.51 ms in 0.25.0). A typed letter redraws 100 000 lines in
+  about 8 ms (median of 7). A menu waiting on an open pipe makes no
+  wakeups; 5.0 MB resident with 10 lines, 14.7 MB with 100 000.
+- **The suite's standard keys** from `nirukit::keys`: `F1`, or `?` while the
+  search field is empty, shows a help layer with the keys of the open view;
+  Escape closes it before the window; Ctrl+Q and Ctrl+W quit; Ctrl+F returns
+  to the search field. The existing keys are unchanged. `/` stays text (it
+  starts a file search), and in the quick note, the OpenCode prompt and web
+  search `?` is always text. NIRUPANEL, the overview and window hints quit
+  on Ctrl+Q and Ctrl+W.
+- Tests: `tests/dmenu.sh` (28 end-to-end checks), `tests/keys.sh`,
+  `tests/golden.sh` (images in four themes), `tests/first-frame.sh` with
+  `examples/first_frame.rs`, and the lock handoff of an open menu. The
+  Xvfb tests take their display number from `XVFB_DISPLAY`.
+
+### Changed
+
+- A `?` typed into an empty search field opens the help layer instead of
+  searching for `?`.
+- Same look: the 24 golden images of the views that existed before (Apps
+  empty and searching, Settings, Quick Settings, emoji, colors; four
+  themes) are pixel for pixel those of 0.25.0. Binary 5.02 MB, +135 KB
+  (+2.8 %).
+
 ## 0.25.0 (2026-12-07)
 
 Needs nirux-ipc 0.2.0 and NIRUWM 0.40.0 (`nirudbus`).

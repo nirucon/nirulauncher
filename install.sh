@@ -6,7 +6,7 @@
 #   ./install.sh --uninstall remove the binary and the installed config example
 set -eu
 
-VERSION="0.25.0"
+VERSION="0.26.0"
 REPO="${NIRULAUNCHER_REPO:-nirucon/nirulauncher}"
 PREFIX="${NIRULAUNCHER_PREFIX:-$HOME/.local}"
 BINDIR="$PREFIX/bin"
@@ -42,6 +42,15 @@ managed_guard() {
     */share/nirux/current/bin/nirulauncher) die 'NIRULAUNCHER is managed by NIRUX; use nirux update.' ;;
   esac
 }
+# `nirudmenu` is `nirulauncher --dmenu` (the binary looks at its name).
+link_dmenu() {
+  if [ -e "$BINDIR/nirudmenu" ] && [ ! -L "$BINDIR/nirudmenu" ]; then
+    say "Keeping $BINDIR/nirudmenu (not a link)"
+    return 0
+  fi
+  ln -sf nirulauncher "$BINDIR/nirudmenu"
+}
+
 managed_guard
 case "${1:-}" in
   --build)
@@ -49,11 +58,13 @@ case "${1:-}" in
     ( cd "$(dirname "$0")" && cargo build --release --locked )
     install -d "$BINDIR"
     install -m 755 "$(dirname "$0")/target/release/nirulauncher" "$BINDIR/nirulauncher"
+    link_dmenu
     install_config
     say "Installed $("$BINDIR/nirulauncher" --version) in $BINDIR"
     ;;
   --uninstall)
     rm -f "$BINDIR/nirulauncher"
+    [ ! -L "$BINDIR/nirudmenu" ] || rm -f "$BINDIR/nirudmenu"
     say "Removed $BINDIR/nirulauncher. Configuration in $CONFDIR was kept."
     ;;
   "")
@@ -72,6 +83,7 @@ case "${1:-}" in
     [ "$got" = "$tag" ] || die "expected NIRULAUNCHER $tag, got $got"
     install -d "$BINDIR"
     install -m 755 "$tmp/nirulauncher" "$BINDIR/nirulauncher"
+    link_dmenu
     install_config
     say "Installed NIRULAUNCHER $got in $BINDIR"
     ;;
