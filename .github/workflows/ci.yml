@@ -16,8 +16,8 @@ jobs:
       - name: Native X11 smoke test
         run: |
           sudo apt-get update && sudo apt-get install -y xvfb xauth xdotool x11-apps x11-utils imagemagick xclip plocate
-          xvfb-run -a cargo test --locked focus_waits_for_window_manager_mapping -- --ignored --test-threads=1
-          xvfb-run -a cargo test --locked --test lock_handoff -- --ignored --test-threads=1
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' cargo test --locked focus_waits_for_window_manager_mapping -- --ignored --test-threads=1
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' cargo test --locked --test lock_handoff -- --ignored --test-threads=1
           cargo build --release --locked
           sh tests/ui-smoke.sh target/release/nirulauncher
           sh tests/theme-colors.sh target/release/nirulauncher
