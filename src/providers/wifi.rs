@@ -8,7 +8,11 @@
 //!
 //! Secrets are only passed on stdin to wpa_supplicant. They are never placed in
 //! argv, logs, the serialized snapshot, or launcher history.
+//!
+//! D-Bus is NIRUWM's small synchronous client (`nirudbus`): one socket per
+//! operation, no runtime and no threads.
 
+use nirudbus::{Message, Value};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -16,8 +20,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
-use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 #[path = "wifi_native.rs"]
 mod native;
 
@@ -199,23 +201,14 @@ fn manager_for(interface: &str) -> (Manager, (bool, bool)) {
 }
 
 fn name_has_owner(conn: &Connection, name: &str) -> bool {
-    let Ok(proxy) = Proxy::new(
-        conn,
-        "org.freedesktop.DBus",
-        "/org/freedesktop/DBus",
-        "org.freedesktop.DBus",
-    ) else {
-        return false;
-    };
-    proxy
-        .call::<_, _, bool>("NameHasOwner", &(name,))
-        .unwrap_or(false)
+    conn.0.borrow_mut().name_has_owner(name).unwrap_or(false)
 }
 
 fn nm_device_path(conn: &Connection, interface: &str) -> Result<OwnedObjectPath, String> {
     let nm = proxy(conn, NM, NM_PATH, NM)?;
-    let devices: Vec<OwnedObjectPath> = nm
-        .call("GetDevices", &())
+    let devices = nm
+        .call("GetDevices", vec![])
+        .map(|m| paths_of(&m))
         .map_err(|e| format!("NetworkManager devices: {e}"))?;
     for path in devices {
         let props = get_all(conn, NM, path.as_str(), NM_DEVICE)?;
@@ -263,8 +256,8 @@ fn nm_snapshot(interface: &str, scan: bool) -> Result<Snapshot, String> {
 
     if scan {
         if let Ok(wireless) = proxy(&conn, NM, device.as_str(), NM_WIRELESS) {
-            let options: HashMap<String, OwnedValue> = HashMap::new();
-            if let Err(error) = wireless.call::<_, _, ()>("RequestScan", &(options,)) {
+            let options = Value::dict_sv(Vec::new());
+            if let Err(error) = wireless.call0("RequestScan", vec![options]) {
                 snap.error = format!("Network scan: {error}");
             } else {
                 std::thread::sleep(Duration::from_millis(1200));
@@ -274,7 +267,10 @@ fn nm_snapshot(interface: &str, scan: bool) -> Result<Snapshot, String> {
 
     let mut networks: HashMap<(String, String), Network> = HashMap::new();
     if let Ok(wireless) = proxy(&conn, NM, device.as_str(), NM_WIRELESS) {
-        if let Ok(aps) = wireless.call::<_, _, Vec<OwnedObjectPath>>("GetAccessPoints", &()) {
+        if let Ok(aps) = wireless
+            .call("GetAccessPoints", vec![])
+            .map(|m| paths_of(&m))
+        {
             for ap in aps {
                 if let Ok(props) = get_all(&conn, NM, ap.as_str(), NM_AP) {
                     let Some(ssid) = bytes_prop(&props, "Ssid") else {
@@ -403,8 +399,9 @@ fn nm_saved(conn: &Connection) -> Result<Vec<(String, String, OwnedObjectPath)>,
         NM_SETTINGS,
         "org.freedesktop.NetworkManager.Settings",
     )?;
-    let paths: Vec<OwnedObjectPath> = settings
-        .call("ListConnections", &())
+    let paths = settings
+        .call("ListConnections", vec![])
+        .map(|m| paths_of(&m))
         .map_err(|e| format!("Saved networks: {e}"))?;
     let mut out = Vec::new();
     for path in paths {
@@ -415,11 +412,16 @@ fn nm_saved(conn: &Connection) -> Result<Vec<(String, String, OwnedObjectPath)>,
             &path_string,
             "org.freedesktop.NetworkManager.Settings.Connection",
         )?;
-        let Ok(settings) = conn_proxy
-            .call::<_, _, HashMap<String, HashMap<String, OwnedValue>>>("GetSettings", &())
-        else {
+        let Ok(reply) = conn_proxy.call("GetSettings", vec![]) else {
             continue;
         };
+        let settings: HashMap<String, HashMap<String, OwnedValue>> = reply
+            .get(0)
+            .and_then(Value::as_dict)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|(k, v)| Some((k.as_str()?.to_string(), props_of(v))))
+            .collect();
         let Some(wireless) = settings.get("802-11-wireless") else {
             continue;
         };
@@ -492,7 +494,7 @@ pub fn disconnect() -> Result<(), String> {
             let conn = Connection::system().map_err(|e| e.to_string())?;
             let device = nm_device_path(&conn, &interface)?;
             let result = proxy(&conn, NM, device.as_str(), NM_DEVICE)?
-                .call::<_, _, ()>("Disconnect", &())
+                .call0("Disconnect", vec![])
                 .map_err(|e| format!("Disconnect: {e}"));
             result
         }
@@ -530,7 +532,7 @@ pub fn forget(ssid: &str) -> Result<(), String> {
                 "org.freedesktop.NetworkManager.Settings.Connection",
             )?;
             settings
-                .call::<_, _, ()>("Delete", &())
+                .call0("Delete", vec![])
                 .map_err(|e| format!("Forget {ssid}: {e}"))
         }
         Manager::WpaSupplicant => wpa_forget(&interface, ssid),
@@ -586,11 +588,29 @@ fn current() -> Result<(String, Manager), String> {
 }
 
 fn ov_string(value: &str) -> OwnedValue {
-    OwnedValue::try_from(Value::from(value.to_string())).expect("string value")
+    Value::from(value)
 }
 
 fn ov_bytes(value: &[u8]) -> OwnedValue {
-    OwnedValue::try_from(Value::from(value.to_vec())).expect("byte array value")
+    Value::bytes(value)
+}
+
+/// NetworkManager connection settings (`a{sa{sv}}`).
+fn settings_value(settings: HashMap<String, HashMap<String, OwnedValue>>) -> Value {
+    let mut groups: Vec<(String, HashMap<String, OwnedValue>)> = settings.into_iter().collect();
+    groups.sort_by(|a, b| a.0.cmp(&b.0));
+    Value::Dict(
+        "s".into(),
+        "a{sv}".into(),
+        groups
+            .into_iter()
+            .map(|(group, values)| {
+                let mut values: Vec<(String, Value)> = values.into_iter().collect();
+                values.sort_by(|a, b| a.0.cmp(&b.0));
+                (Value::Str(group), Value::dict_sv(values))
+            })
+            .collect(),
+    )
 }
 
 pub fn connect_profile(id: &str) -> Result<(), String> {
@@ -605,13 +625,9 @@ pub fn connect_profile(id: &str) -> Result<(), String> {
         .ok_or("Saved profile no longer exists; refresh the list")?;
     let device = nm_device_path(&conn, &interface)?;
     proxy(&conn, NM, NM_PATH, NM)?
-        .call::<_, _, OwnedObjectPath>(
+        .call0(
             "ActivateConnection",
-            &(
-                profile.2.clone(),
-                device.clone(),
-                OwnedObjectPath::try_from("/").unwrap(),
-            ),
+            vec![object(&profile.2), object(&device), object("/")],
         )
         .map_err(|e| format!("Activate saved profile: {e}"))?;
     wait_nm_activation(&conn, &device, &profile.2)
@@ -667,13 +683,9 @@ fn nm_connect(
                 );
             }
             if let Some((_, _, path)) = matches.first().copied() {
-                nm.call::<_, _, OwnedObjectPath>(
+                nm.call0(
                     "ActivateConnection",
-                    &(
-                        path.clone(),
-                        device.clone(),
-                        OwnedObjectPath::try_from("/").unwrap(),
-                    ),
+                    vec![object(path), object(&device), object("/")],
                 )
                 .map_err(|e| format!("Connect {ssid}: {e}"))?;
                 return wait_nm_activation(&conn, &device, path);
@@ -715,16 +727,13 @@ fn nm_connect(
     let mut ipv6 = HashMap::new();
     ipv6.insert("method".into(), ov_string("auto"));
     settings.insert("ipv6".into(), ipv6);
-    let (profile, _) = nm
-        .call::<_, _, (OwnedObjectPath, OwnedObjectPath)>(
+    let reply = nm
+        .call(
             "AddAndActivateConnection",
-            &(
-                settings,
-                device.clone(),
-                OwnedObjectPath::try_from("/").unwrap(),
-            ),
+            vec![settings_value(settings), object(&device), object("/")],
         )
         .map_err(|e| format!("Connect {ssid}: {e}"))?;
+    let profile: OwnedObjectPath = reply.str(0).unwrap_or("/").to_string();
     wait_nm_activation(&conn, &device, &profile)
 }
 
@@ -1140,8 +1149,12 @@ fn nm_security(flags: u32, wpa: u32, rsn: u32) -> String {
 }
 
 fn nm_address(props: &HashMap<String, OwnedValue>) -> Option<String> {
-    let value = props.get("AddressData")?.try_clone().ok()?;
-    let addresses: Vec<HashMap<String, OwnedValue>> = value.try_into().ok()?;
+    let addresses: Vec<HashMap<String, OwnedValue>> = props
+        .get("AddressData")?
+        .as_array()?
+        .iter()
+        .map(props_of)
+        .collect();
     let first = addresses.first()?;
     let address = string_prop(first, "address")?;
     let prefix = u32_prop(first, "prefix").unwrap_or(0);
@@ -1305,13 +1318,109 @@ fn wpa_process_running() -> bool {
     false
 }
 
+/// The reply timeout D-Bus buses and zbus use.
+const CALL_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// D-Bus values as the providers read them.
+type OwnedValue = Value;
+type OwnedObjectPath = String;
+
+/// One system bus connection. Calls need the connection mutably; the
+/// providers share it by reference, so it sits in a RefCell.
+pub(crate) struct Connection(std::cell::RefCell<nirudbus::Connection>);
+
+impl Connection {
+    pub(crate) fn system() -> Result<Self, nirudbus::Error> {
+        Ok(Connection(std::cell::RefCell::new(
+            nirudbus::Connection::system()?,
+        )))
+    }
+
+    /// A method call with the usual 25 s reply timeout.
+    fn call(&self, m: Message) -> Result<Message, nirudbus::Error> {
+        self.0.borrow_mut().call(m, Some(CALL_TIMEOUT))
+    }
+
+    /// A method call that is answered by `serve` for every call made back
+    /// to this connection meanwhile (an iwd or ConnMan agent).
+    fn call_serving(
+        &self,
+        m: Message,
+        serve: &dyn Fn(&Message) -> Option<Message>,
+    ) -> Result<Message, nirudbus::Error> {
+        self.0
+            .borrow_mut()
+            .call_with(m, Some(CALL_TIMEOUT), &mut |bus, incoming| {
+                if incoming.kind == nirudbus::METHOD_CALL {
+                    if let Some(reply) = serve(&incoming) {
+                        if !incoming.no_reply() {
+                            bus.send(reply)?;
+                        }
+                    }
+                }
+                Ok(())
+            })
+    }
+}
+
+/// An object's interface on the bus.
+pub(crate) struct Proxy<'a> {
+    conn: &'a Connection,
+    destination: &'a str,
+    path: &'a str,
+    interface: &'a str,
+}
+
+impl Proxy<'_> {
+    fn call(&self, member: &str, args: Vec<Value>) -> Result<Message, nirudbus::Error> {
+        self.conn.call(
+            Message::method_call(self.destination, self.path, self.interface, member).args(args),
+        )
+    }
+
+    /// A call whose reply carries nothing the caller needs.
+    fn call0(&self, member: &str, args: Vec<Value>) -> Result<(), nirudbus::Error> {
+        self.call(member, args).map(|_| ())
+    }
+
+    fn set_property(&self, name: &str, value: impl Into<Value>) -> Result<(), nirudbus::Error> {
+        self.conn.0.borrow_mut().set_property(
+            self.destination,
+            self.path,
+            self.interface,
+            name,
+            value.into(),
+        )
+    }
+}
+
 fn proxy<'a>(
     conn: &'a Connection,
     destination: &'a str,
     path: &'a str,
     interface: &'a str,
 ) -> Result<Proxy<'a>, String> {
-    Proxy::new(conn, destination, path, interface).map_err(|e| e.to_string())
+    Ok(Proxy {
+        conn,
+        destination,
+        path,
+        interface,
+    })
+}
+
+/// A dictionary value (`a{sv}`) as name to value, variants unwrapped.
+fn props_of(value: &Value) -> HashMap<String, OwnedValue> {
+    value.clone().into_string_map().into_iter().collect()
+}
+
+/// The object paths of an `ao` reply.
+fn paths_of(m: &Message) -> Vec<OwnedObjectPath> {
+    m.get(0).and_then(Value::as_strings).unwrap_or_default()
+}
+
+/// An object path as an argument.
+fn object(path: &str) -> Value {
+    Value::path(path)
 }
 
 fn get_all(
@@ -1320,38 +1429,48 @@ fn get_all(
     path: &str,
     interface: &str,
 ) -> Result<HashMap<String, OwnedValue>, String> {
-    let props = proxy(conn, destination, path, "org.freedesktop.DBus.Properties")?;
-    props
-        .call("GetAll", &(interface,))
+    conn.0
+        .borrow_mut()
+        .get_all_properties(destination, path, interface)
+        .map(|props| props.into_iter().collect())
         .map_err(|e| format!("read {interface}: {e}"))
 }
 
 fn string_prop(props: &HashMap<String, OwnedValue>, name: &str) -> Option<String> {
-    String::try_from(props.get(name)?.try_clone().ok()?).ok()
+    match props.get(name)? {
+        Value::Str(text) => Some(text.clone()),
+        _ => None,
+    }
 }
 
 fn bool_prop(props: &HashMap<String, OwnedValue>, name: &str) -> Option<bool> {
-    bool::try_from(props.get(name)?).ok()
+    props.get(name)?.as_bool()
 }
 
 fn u8_prop(props: &HashMap<String, OwnedValue>, name: &str) -> Option<u8> {
-    u8::try_from(props.get(name)?).ok()
+    match props.get(name)? {
+        Value::Byte(value) => Some(*value),
+        _ => None,
+    }
 }
 
 fn u32_prop(props: &HashMap<String, OwnedValue>, name: &str) -> Option<u32> {
-    u32::try_from(props.get(name)?).ok()
+    match props.get(name)? {
+        Value::U32(value) => Some(*value),
+        _ => None,
+    }
 }
 
 fn bytes_prop(props: &HashMap<String, OwnedValue>, name: &str) -> Option<String> {
-    let value = props.get(name)?.try_clone().ok()?;
-    let bytes: Vec<u8> = value.try_into().ok()?;
+    let bytes = props.get(name)?.as_bytes()?;
     Some(String::from_utf8_lossy(&bytes).to_string())
 }
 
 fn path_prop(props: &HashMap<String, OwnedValue>, name: &str) -> Option<String> {
-    let path = OwnedObjectPath::try_from(props.get(name)?.try_clone().ok()?).ok()?;
-    let value = path.to_string();
-    (value != "/").then_some(value)
+    match props.get(name)? {
+        Value::Path(path) => (path != "/").then(|| path.clone()),
+        _ => None,
+    }
 }
 
 fn uuid() -> String {
@@ -1527,8 +1646,9 @@ fn wired_address(interface: &str) -> String {
 fn nm_wired_snapshot(interfaces: &[String]) -> Result<WiredSnapshot, String> {
     let conn = Connection::system().map_err(|e| format!("system D-Bus: {e}"))?;
     let nm = proxy(&conn, NM, NM_PATH, NM)?;
-    let paths: Vec<OwnedObjectPath> = nm
-        .call("GetDevices", &())
+    let paths = nm
+        .call("GetDevices", vec![])
+        .map(|m| paths_of(&m))
         .map_err(|e| format!("NetworkManager devices: {e}"))?;
     let mut devices = Vec::new();
     for path in paths {
@@ -1661,8 +1781,7 @@ pub fn wired_connect(interface: &str) -> Result<(), String> {
     let path = nm_device_path(&conn, interface)?;
     let device = proxy(&conn, NM, path.as_str(), NM_DEVICE)?;
     device
-        .call::<_, _, OwnedObjectPath>("Connect", &())
-        .map(|_| ())
+        .call0("Connect", vec![])
         .map_err(|e| format!("connect {interface}: {e}"))
 }
 
@@ -1675,6 +1794,6 @@ pub fn wired_disconnect(interface: &str) -> Result<(), String> {
     let path = nm_device_path(&conn, interface)?;
     let device = proxy(&conn, NM, path.as_str(), NM_DEVICE)?;
     device
-        .call::<_, _, ()>("Disconnect", &())
+        .call0("Disconnect", vec![])
         .map_err(|e| format!("disconnect {interface}: {e}"))
 }

@@ -17,7 +17,8 @@ nirux-ipc = { git = "https://github.com/nirucon/nirux-ipc", tag = "v0.2.0" }
 # Pinned for the old Rust 1.75 baseline; harmless on 1.85.
 indexmap = "=2.7.1"
 libc = "0.2"
-zbus = "4.4"
+# NIRUWM's small synchronous D-Bus client (no async runtime).
+nirudbus = { git = "https://github.com/nirucon/niruwm", tag = "v0.40.0" }
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout"] }
 png = "0.17"
 # SVG application icons in the panel, rendered once and cached as PNG. No

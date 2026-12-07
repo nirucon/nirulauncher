@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (p4-ipc)
+## 0.25.0 (2026-12-07)
 
-0.25.0 (needs nirux-ipc 0.2.0).
+Needs nirux-ipc 0.2.0 and NIRUWM 0.40.0 (`nirudbus`).
 
 ### Changed
 
@@ -13,6 +13,15 @@
   scripts that match them keep working.
 - The studio and swallow toggle rows read `_NIRUWM_STUDIO` and
   `_NIRUWM_SWALLOW` through the same registry, interned once per run.
+- **D-Bus without zbus.** Wi-Fi and wired control (NetworkManager, iwd,
+  ConnMan) now use `nirudbus`, NIRUWM's small synchronous D-Bus client,
+  instead of zbus and its async runtime. The iwd and ConnMan password
+  agents are answered on the same connection while `Connect` waits, as
+  before. `--wired-status` gives the same JSON as 0.24.0 against a real
+  NetworkManager. The release binary is 4.88 MB instead of 6.69 MB (27 %
+  smaller); zbus and 75 other crates leave Cargo.lock. Start to first
+  map of the Apps view in a private Xvfb, 40 interleaved runs: 5.16 ms
+  before, 4.94 ms after (median); `--wired-status` 5.1 ms to 3.6 ms.
 
 ### Deprecated
 
