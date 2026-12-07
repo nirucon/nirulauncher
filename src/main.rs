@@ -18,6 +18,7 @@ mod calc;
 mod compose;
 mod config;
 mod desktop;
+mod dmenu;
 mod emoji_font;
 mod handoff;
 mod hints;
@@ -31,6 +32,7 @@ mod providers;
 mod rank;
 mod render;
 mod saved;
+mod stdkeys;
 mod ui;
 mod usage;
 mod websearch;
@@ -105,7 +107,19 @@ fn main() {
     // The kit's cache (the fc-match answer) lives in ~/.cache/nirulauncher.
     nirukit::app::init("nirulauncher");
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // `nirudmenu` (a link to this binary) is `nirulauncher --dmenu`.
+    let invoked = std::env::args_os()
+        .next()
+        .map(std::path::PathBuf::from)
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    if invoked == "nirudmenu" {
+        std::process::exit(dmenu::main(&args));
+    }
     let arg = args.first().map(String::as_str).unwrap_or("--apps");
+    if arg == "--dmenu" {
+        std::process::exit(dmenu::main(&args[1..]));
+    }
     // `--apps --query TEXT [--launch-best]` and `--note --stdin` take flags
     // after the view; every other view is a single argument.
     if arg == "--apps" && args.len() > 1 {
@@ -231,7 +245,7 @@ fn main() {
     finish(result);
 }
 
-const USAGE: &str = "Usage: nirulauncher [--apps [--query TEXT [--launch-best]]|--panel|--hints|--overview|--note [--stdin]|--search [PHRASE]|--actions|--system-actions|--windows|--quick|--agent|--share|--share-pair|--emoji|--colors|--files|--manual|--clipboard|--microphone|--bluetooth|--bluetooth-pair|--tailscale|--displays|--power|--keys|--settings|--themes|--timing|--input|--bar|--screensaver|--demos|--wifi|--wired|--sound|--clip|--health|--wifi-status|--wifi-scan|--wired-status|--check-config|--list|--list-actions|--list-search|--list-files [QUERY]|--version]";
+const USAGE: &str = "Usage: nirulauncher [--dmenu [OPTIONS]|--apps [--query TEXT [--launch-best]]|--panel|--hints|--overview|--note [--stdin]|--search [PHRASE]|--actions|--system-actions|--windows|--quick|--agent|--share|--share-pair|--emoji|--colors|--files|--manual|--clipboard|--microphone|--bluetooth|--bluetooth-pair|--tailscale|--displays|--power|--keys|--settings|--themes|--timing|--input|--bar|--screensaver|--demos|--wifi|--wired|--sound|--clip|--health|--wifi-status|--wifi-scan|--wired-status|--check-config|--list|--list-actions|--list-search|--list-files [QUERY]|--version]";
 
 /// `--query TEXT` (or `--query=TEXT`) and `--launch-best`, in any order.
 fn apps_query(args: &[String]) -> std::result::Result<(String, bool), String> {
