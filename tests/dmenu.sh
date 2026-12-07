@@ -45,8 +45,15 @@ start() {
     kill -0 "$PID" 2>/dev/null || fail "the menu exited early for: $*"
     sleep 0.02
   done
-  # The window takes the keyboard right after its first frame.
-  sleep 0.1
+  # The window takes the keyboard right after its first frame, then the
+  # input focus: wait for the focus (a fixed sleep lost keys on slow CI).
+  win=$(xdotool search --pid "$PID" 2>/dev/null | head -1)
+  i=0
+  while [ "$(xdotool getwindowfocus 2>/dev/null)" != "$win" ]; do
+    i=$((i + 1)); [ "$i" -gt 250 ] && fail "the menu never took the keyboard for: $*"
+    kill -0 "$PID" 2>/dev/null || break
+    sleep 0.02
+  done
 }
 # finish: wait for the menu to exit; RC is its status.
 finish() {
