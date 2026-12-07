@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (p4-session)
+
+- **D-Bus without zbus.** Wi-Fi and wired control (NetworkManager, iwd,
+  ConnMan) now use `nirudbus`, NIRUWM's small synchronous D-Bus client,
+  instead of zbus and its async runtime. The iwd and ConnMan password
+  agents are answered on the same connection while `Connect` waits, as
+  before. `--wired-status` gives the same JSON as 0.24.0 against a real
+  NetworkManager. The release binary is 4.88 MB instead of 6.69 MB (27 %
+  smaller); zbus and 75 other crates leave Cargo.lock. Start to first
+  map of the Apps view in a private Xvfb, 40 interleaved runs: 5.16 ms
+  before, 4.94 ms after (median); `--wired-status` 5.1 ms to 3.6 ms.
+- Built against NIRUWM 0.40.0 (`nirudbus` from its repository).
+
 ## 0.24.0 (2026-12-07)
 
 - **Built on NIRUKIT's theme and text layers.** The built-in palettes, the
