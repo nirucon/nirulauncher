@@ -26,6 +26,11 @@ png = "0.17"
 resvg = { version = "0.45", default-features = false }
 niruicons = { git = "https://github.com/nirucon/niruicons", tag = "v0.1.1" }
 
+[dev-dependencies]
+# `examples/first_frame.rs` (the first-frame benchmark) watches the window
+# with DAMAGE; dev-dependency features never reach the release binary.
+x11rb = { version = "0.13", features = ["randr", "xtest", "damage"] }
+
 [profile.release]
 lto = true
 codegen-units = 1
