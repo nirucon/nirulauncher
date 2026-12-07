@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased (p4-ipc)
+
+0.25.0 (needs nirux-ipc 0.2.0).
+
+### Changed
+
+- **Corrected X11 names.** The launcher's single-instance selection and its
+  messages are now `_NIRULAUNCHER_SELECTION`, `_NIRULAUNCHER_ACTIVATE` and
+  `_NIRULAUNCHER_LOCK`, taken from the NIRUX registry (`nirux-ipc`). The
+  window title and class (`NIRULANCHER`) are unchanged, so window rules and
+  scripts that match them keep working.
+
+### Deprecated
+
+- The misspelt `_NIRULANCHER_SELECTION`, `_NIRULANCHER_ACTIVATE` and
+  `_NIRULANCHER_LOCK` are still owned and honoured in this release, so an
+  older NIRULOCK still closes the launcher before locking and an older
+  launcher still brings this one forward. They will be removed in the
+  release after 0.25.
+
 ## 0.24.0 (2026-12-07)
 
 - **Built on NIRUKIT's theme and text layers.** The built-in palettes, the

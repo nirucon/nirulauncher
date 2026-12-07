@@ -1,6 +1,6 @@
 [package]
 name = "nirulauncher"
-version = "0.24.0"
+version = "0.25.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
@@ -13,6 +13,7 @@ serde_json = "1"
 toml = "0.8"
 # The suite theme and text layers (palettes, the font, glyph masks).
 nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.5.0" }
+nirux-ipc = { git = "https://github.com/nirucon/nirux-ipc", tag = "v0.2.0" }
 # Pinned for the old Rust 1.75 baseline; harmless on 1.85.
 indexmap = "=2.7.1"
 libc = "0.2"

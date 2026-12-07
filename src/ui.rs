@@ -26,9 +26,8 @@ pub(crate) struct Ui {
     pub(crate) padding: i16,
     pub(crate) confirm: Option<Action>,
     pub(crate) error: String,
-    pub(crate) selection: Atom,
-    pub(crate) activate: Atom,
-    pub(crate) lock_request: Atom,
+    /// Single instance and the lock-screen handoff (both name spellings).
+    pub(crate) handoff: crate::handoff::Handoff,
     /// True when the window was opened for a web search (`--search`).
     pub(crate) web_mode: bool,
     /// The current view, so an ordered list can keep its intended order.
@@ -291,21 +290,11 @@ impl Ui {
             AtomEnum::ATOM,
             &[intern(&c, "WM_DELETE_WINDOW")?],
         )?;
-        let selection = intern(&c, "_NIRULANCHER_SELECTION")?;
-        let activate = intern(&c, "_NIRULANCHER_ACTIVATE")?;
-        let lock_request = intern(&c, "_NIRULANCHER_LOCK")?;
-        let owner = c.get_selection_owner(selection)?.reply()?.owner;
-        if owner != x11rb::NONE {
-            let _ = c.send_event(
-                false,
-                owner,
-                EventMask::NO_EVENT,
-                ClientMessageEvent::new(32, owner, activate, [1, 0, 0, 0, 0]),
-            );
-            c.flush()?;
+        let handoff = crate::handoff::Handoff::new(&c)?;
+        if handoff.activate_running(&c)? {
             return Err("launcher is already open".into());
         }
-        c.set_selection_owner(win, selection, x11rb::CURRENT_TIME)?;
+        handoff.claim(&c, win)?;
         c.map_window(win)?;
         // A managed MapWindow becomes a MapRequest to the WM, not an
         // immediate map. Grabbing/focusing before its MapNotify causes
@@ -399,9 +388,7 @@ impl Ui {
             padding,
             confirm: None,
             error: String::new(),
-            selection,
-            activate,
-            lock_request,
+            handoff,
             web_mode,
             mode: mode.to_string(),
             catalog,
@@ -1891,9 +1878,7 @@ impl Ui {
         }
         let _ = self.c.ungrab_keyboard(x11rb::CURRENT_TIME);
         let _ = self.c.ungrab_pointer(x11rb::CURRENT_TIME);
-        let _ = self
-            .c
-            .set_selection_owner(x11rb::NONE, self.selection, x11rb::CURRENT_TIME);
+        self.handoff.release(&self.c);
         self.c.destroy_window(self.win)?;
         self.c.flush()?;
         Ok(())
@@ -2203,13 +2188,13 @@ impl Ui {
                     self.keymap = Keymap::load(&self.c);
                     self.compose.reset();
                 }
-                Event::ClientMessage(e) if e.type_ == self.lock_request => {
+                Event::ClientMessage(e) if self.handoff.is_lock(e.type_) => {
                     // The lock screen cannot release another client's active
                     // grab. Close this overlay so NIRULOCK can take over input.
                     self.close()?;
                     return Ok(());
                 }
-                Event::ClientMessage(e) if e.type_ == self.activate => {
+                Event::ClientMessage(e) if self.handoff.is_activate(e.type_) => {
                     let _ = self.c.configure_window(
                         self.win,
                         &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),

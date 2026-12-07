@@ -17,8 +17,10 @@ decisions, document them, and continue without routine questions.
 
 - One process per invocation: no daemon, no index service, and no network unless the user
   explicitly runs a web search.
-- Keep the lock handoff contract (`_NIRULANCHER_SELECTION`, `_NIRULANCHER_LOCK`) from
-  0.2.78 and its behavior: close promptly when NIRULOCK asks.
+- Keep the lock handoff contract (`_NIRULAUNCHER_SELECTION`, `_NIRULAUNCHER_LOCK`, named in
+  the `nirux-ipc` registry; see `src/handoff.rs`) and its behavior: close promptly when
+  NIRULOCK asks. 0.25 also owns and honours the old misspelt `_NIRULANCHER_*` names for
+  older peers; remove them in the release after 0.25.
 - Keep the safety properties: argv-only execution, no shell interpolation of queries, and
   confirmed session actions. Deterministic actions keep working without OpenCode.
 - Every mode, alias, keybinding and config key keeps its meaning (`docs/ALIASES.md`,

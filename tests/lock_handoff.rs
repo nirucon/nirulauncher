@@ -1,7 +1,9 @@
 //! The NIRULOCK handoff contract (F01): when the lock asks the selection owner
-//! of `_NIRULANCHER_SELECTION` to yield with a `_NIRULANCHER_LOCK` client
+//! of `_NIRULAUNCHER_SELECTION` to yield with a `_NIRULAUNCHER_LOCK` client
 //! message, the launcher drops its grabs and the selection well within
 //! NIRULOCK's 800 ms deadline, also while provider rows are still loading.
+//! NIRULOCK before 0.38 uses the old spelling (`_NIRULANCHER_SELECTION`,
+//! `_NIRULANCHER_LOCK`); the launcher owns and honours both for a release.
 //!
 //! Needs a private X server without a window manager:
 //! `xvfb-run -a cargo test --test lock_handoff -- --ignored`
@@ -81,11 +83,21 @@ fn launch(mode: &str, sleep: u32) -> Fixture {
     Fixture { dir, child }
 }
 
+/// The current names, then the deprecated ones older lock screens use.
+const NEW: (&str, &str) = ("_NIRULAUNCHER_SELECTION", "_NIRULAUNCHER_LOCK");
+const OLD: (&str, &str) = ("_NIRULANCHER_SELECTION", "_NIRULANCHER_LOCK");
+
 fn handoff(mode: &str, sleep: u32) {
+    handoff_as(mode, sleep, NEW);
+}
+
+fn handoff_as(mode: &str, sleep: u32, names: (&str, &str)) {
     let (c, screen) = x11rb::connect(None).unwrap();
     let root = c.setup().roots[screen].root;
-    let selection = atom(&c, "_NIRULANCHER_SELECTION");
-    let request = atom(&c, "_NIRULANCHER_LOCK");
+    let selection = atom(&c, names.0);
+    let request = atom(&c, names.1);
+    let (other, _) = if names == NEW { OLD } else { NEW };
+    let other = atom(&c, other);
     let mut fixture = launch(mode, sleep);
     let deadline = Instant::now() + Duration::from_secs(5);
     let launcher = loop {
@@ -99,6 +111,8 @@ fn handoff(mode: &str, sleep: u32) {
         );
         std::thread::sleep(Duration::from_millis(10));
     };
+    // Both spellings name the same open launcher.
+    assert_eq!(owner(&c, other), launcher, "{mode}: both names are owned");
     // Let it take its grabs, then ask exactly as NIRULOCK 0.17.2+ does.
     std::thread::sleep(Duration::from_millis(150));
     let asked = Instant::now();
@@ -118,6 +132,7 @@ fn handoff(mode: &str, sleep: u32) {
         std::thread::sleep(Duration::from_millis(5));
     }
     let released = asked.elapsed();
+    assert_eq!(owner(&c, other), x11rb::NONE, "{mode}: both names released");
     assert!(
         released < Duration::from_millis(300),
         "{mode}: yielding took {released:?}"
@@ -179,4 +194,11 @@ fn the_launcher_yields_to_the_lock_while_providers_load() {
 fn the_launcher_yields_to_the_lock_when_idle() {
     handoff("apps", 0);
     handoff("settings", 0);
+}
+
+#[test]
+#[ignore = "requires a private X server without another window manager"]
+fn the_launcher_yields_to_an_older_lock_under_the_old_names() {
+    handoff_as("actions", 3, OLD);
+    handoff_as("apps", 0, OLD);
 }

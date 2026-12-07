@@ -19,6 +19,7 @@ mod compose;
 mod config;
 mod desktop;
 mod emoji_font;
+mod handoff;
 mod hints;
 mod input;
 mod intent;

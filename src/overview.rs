@@ -515,7 +515,7 @@ struct Overlay<'a> {
     c: &'a RustConnection,
     win: Window,
     gc: Gcontext,
-    selection: Atom,
+    handoff: crate::handoff::Handoff,
 }
 
 impl<'a> Overlay<'a> {
@@ -529,17 +529,8 @@ impl<'a> Overlay<'a> {
         width: u16,
         height: u16,
     ) -> Result<Self> {
-        let selection = intern(c, "_NIRULANCHER_SELECTION")?;
-        let activate = intern(c, "_NIRULANCHER_ACTIVATE")?;
-        let owner = c.get_selection_owner(selection)?.reply()?.owner;
-        if owner != x11rb::NONE {
-            let _ = c.send_event(
-                false,
-                owner,
-                EventMask::NO_EVENT,
-                ClientMessageEvent::new(32, owner, activate, [1, 0, 0, 0, 0]),
-            );
-            c.flush()?;
+        let handoff = crate::handoff::Handoff::new(c)?;
+        if handoff.activate_running(c)? {
             return Err("launcher is already open".into());
         }
         let (ax, ay, aw, ah) = area;
@@ -620,7 +611,7 @@ impl<'a> Overlay<'a> {
             AtomEnum::WM_SIZE_HINTS,
             &hints,
         )?;
-        c.set_selection_owner(win, selection, x11rb::CURRENT_TIME)?;
+        handoff.claim(c, win)?;
         c.map_window(win)?;
         wait_until_viewable(c, win)?;
         // The Super key that opened the overview may still be held by the
@@ -659,16 +650,14 @@ impl<'a> Overlay<'a> {
             c,
             win,
             gc,
-            selection,
+            handoff,
         })
     }
 
     fn close(&self) {
         let _ = self.c.ungrab_keyboard(x11rb::CURRENT_TIME);
         let _ = self.c.ungrab_pointer(x11rb::CURRENT_TIME);
-        let _ = self
-            .c
-            .set_selection_owner(x11rb::NONE, self.selection, x11rb::CURRENT_TIME);
+        self.handoff.release(self.c);
         let _ = self.c.destroy_window(self.win);
         let _ = self.c.flush();
     }
@@ -720,7 +709,6 @@ fn run_message(c: &RustConnection, root: Window, cfg: &Config) -> Result<()> {
         height,
     )?;
     let pal = &cfg.palette;
-    let lock = intern(c, "_NIRULANCHER_LOCK")?;
     let draw = |renderer: &mut Renderer| -> Result<()> {
         renderer.clear(c, overlay.gc, pal.background)?;
         frame(renderer, c, overlay.gc, width, height, pal.border)?;
@@ -746,7 +734,7 @@ fn run_message(c: &RustConnection, root: Window, cfg: &Config) -> Result<()> {
         match c.wait_for_event()? {
             Event::Expose(e) if e.count == 0 => draw(&mut renderer)?,
             Event::KeyPress(_) | Event::ButtonPress(_) => break,
-            Event::ClientMessage(e) if e.type_ == lock => break,
+            Event::ClientMessage(e) if overlay.handoff.is_lock(e.type_) => break,
             Event::SelectionClear(_) => break,
             _ => {}
         }
@@ -869,8 +857,6 @@ fn run_overview(
     )?;
     let gc = overlay.gc;
     let pal = cfg.palette;
-    let lock = intern(c, "_NIRULANCHER_LOCK")?;
-    let activate = intern(c, "_NIRULANCHER_ACTIVATE")?;
     let chars = |px: i32| -> i16 { (px / i32::from(advance.max(1))).max(1) as i16 };
     let draw = |renderer: &mut Renderer, selected: usize| -> Result<()> {
         renderer.clear(c, gc, pal.background)?;
@@ -1110,8 +1096,8 @@ fn run_overview(
                     }
                 }
             }
-            Event::ClientMessage(e) if e.type_ == lock => break Outcome::Closed,
-            Event::ClientMessage(e) if e.type_ == activate => {
+            Event::ClientMessage(e) if overlay.handoff.is_lock(e.type_) => break Outcome::Closed,
+            Event::ClientMessage(e) if overlay.handoff.is_activate(e.type_) => {
                 let _ = c.configure_window(
                     overlay.win,
                     &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),
