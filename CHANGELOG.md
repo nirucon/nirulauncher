@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.24.0 (unreleased)
+## 0.24.0 (2026-12-07)
 
 - **Built on NIRUKIT's theme and text layers.** The built-in palettes, the
   colour syntax and the configuration folder are `nirukit::theme`'s; the
