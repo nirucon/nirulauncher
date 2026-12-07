@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.24.0 (unreleased)
+
+- **Built on NIRUKIT's theme and text layers.** The built-in palettes, the
+  colour syntax and the configuration folder are `nirukit::theme`'s; the
+  font, its symbol fallback and the glyph masks are `nirukit::text`'s. The
+  launcher's own derived shades (surface, selection) and its X pixmap
+  drawing are unchanged. Same look: of 45 golden images (13 launcher
+  views and NIRUPANEL with a search, in three themes) the 39 of the
+  launcher are pixel for pixel those of 0.23.0, and NIRUPANEL's 6 differ
+  only in its live clock and SYSTEM card (under 0.015 % of the pixels, as
+  much as two runs of 0.23.0 differ); the same with the JetBrainsMono Nerd
+  Font as `font_path`.
+- **Faster first frame.** The `fc-match` answer is kept in
+  `~/.cache/nirulauncher` instead of asked at every start (twice: once to
+  measure, once to draw), and the font file is memory-mapped instead of
+  read whole. Start to first frame of the Apps view in a private Xvfb,
+  40 interleaved runs each: 16 to 25 ms (by load) down to about 3 ms
+  (median) with the font fontconfig finds, 3.2 ms to 1.5 ms with
+  `font_path` set to a Nerd Font; NIRUPANEL 16 ms to 1.8 ms.
+- Memory after settling: about the same with DejaVu Sans Mono (6.3 to
+  6.4 MB); 8.4 MB to 6.6 MB with a 2.4 MB Nerd Font, whose pages are now
+  only mapped as glyphs need them. Binary 6.68 MB, +9 KB (+0.1 %).
+- Theme colours in `~/.config/niruwm/themes` and `appearance.toml` may
+  also be written `"#rrggbb"`, as NIRUWM and the other apps read them.
+- Rust 1.85 or newer is needed to build (NIRUKIT's minimum, Debian 13's
+  rustc); the CI checks 1.85.
+
 ## 0.23.0 (2026-11-26)
 
 - **One search for everything in NIRUPANEL.** The field at the top now

@@ -2093,7 +2093,7 @@ impl Ui {
                                 && self
                                     .filtered
                                     .get(self.selected)
-                                    .map_or(true, |&index| is_pending(&self.items[index])))
+                                    .is_none_or(|&index| is_pending(&self.items[index])))
                                 || (self.files.rx.is_some() && self.files_query().is_some());
                             if clip_inputs && !waiting {
                                 self.moved = true;

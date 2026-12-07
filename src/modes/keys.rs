@@ -130,7 +130,7 @@ fn rows(sheet: Sheet) -> Vec<Item> {
             .iter()
             .rev()
             .find(|i| !is_heading(i))
-            .map_or(true, |prev| prev.group != item.group)
+            .is_none_or(|prev| prev.group != item.group)
         {
             grouped.push(Item {
                 key: format!("{HEADING}{}", item.group),

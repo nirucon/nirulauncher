@@ -101,6 +101,8 @@ pub(crate) const VIEWS: [&str; 33] = [
 ];
 
 fn main() {
+    // The kit's cache (the fc-match answer) lives in ~/.cache/nirulauncher.
+    nirukit::app::init("nirulauncher");
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = args.first().map(String::as_str).unwrap_or("--apps");
     // `--apps --query TEXT [--launch-best]` and `--note --stdin` take flags

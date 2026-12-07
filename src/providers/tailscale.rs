@@ -207,7 +207,7 @@ pub fn devices(bytes: &[u8]) -> Result<Vec<Device>, String> {
     let magic = value
         .get("MagicDNSSuffix")
         .and_then(Value::as_str)
-        .map_or(true, |s| !s.is_empty());
+        .is_none_or(|s| !s.is_empty());
     let mut out = Vec::new();
     if let Some(s) = me {
         out.push(device(s, true, my_user, magic));

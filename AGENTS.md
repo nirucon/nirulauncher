@@ -23,7 +23,7 @@ decisions, document them, and continue without routine questions.
   confirmed session actions. Deterministic actions keep working without OpenCode.
 - Every mode, alias, keybinding and config key keeps its meaning (`docs/ALIASES.md`,
   `config.example.toml`).
-- Keep `rust-version = 1.75` and `--locked` builds on 1.75 and 1.85.
+- Keep `rust-version = 1.85` (NIRUKIT's, Debian 13's rustc) and `--locked` builds on 1.85.
 
 ## 2. Findings (verified 2026-11-04 on niruxwork, in a separate Xvfb)
 
@@ -147,7 +147,7 @@ changes show up in `nirux sounds status`. Restore the owner's mappings afterward
 
 Automated:
 - fmt, clippy `-D warnings`, `cargo test --locked`, a release build,
-  `tests/ui-smoke.sh`, `tests/theme-colors.sh`, and an MSRV job on 1.75.
+  `tests/ui-smoke.sh`, `tests/theme-colors.sh`, and an MSRV job on 1.85.
 - New tests:
   - frecency ordering, including the rule that a better text match beats more frequent
     use,

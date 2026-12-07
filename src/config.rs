@@ -368,39 +368,18 @@ fn search_preferences(v: &toml::Value) -> (Vec<String>, Option<String>, Vec<(Str
     (order, default, aliases)
 }
 
-fn config_home() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
-        })
-}
+// The theme layer is NIRUKIT's: the same configuration folder, colour
+// syntax and built-in palettes as NIRUWM and the other apps.
+use nirukit::theme::{config_home, parse_hex};
 
 pub fn path() -> PathBuf {
     config_home().join("nirulauncher/config.toml")
 }
 
-fn parse_hex(s: &str) -> Option<u32> {
-    let s = s.trim();
-    (s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| u32::from_str_radix(s, 16).ok())
-        .flatten()
-}
-
 fn builtin_theme(name: &str) -> Option<Palette> {
-    let (background, foreground, muted, border, accent) = match name {
-        "niru-noir" => (0x0f0f10, 0xe5e5e5, 0xa8a8a8, 0x2a2a2d, 0x5a5a60),
-        "niru-nord" => (0x2e3440, 0xeceff4, 0x9aa5b1, 0x3b4252, 0x88c0d0),
-        "niru-satie" => (0x141414, 0xdedad4, 0x8f8b86, 0x2a2724, 0xb08d7d),
-        "niru-carl-larsson" => (0xf3ece0, 0x3b3228, 0x7d6f5f, 0xd8cdbb, 0xa63d2f),
-        "niru-forest-vigil" => (0x0b100c, 0xd8ded2, 0x96a292, 0x2b362c, 0x8aa87e),
-        "niru-blood-of-urdr" => (0x120808, 0xe8d6cf, 0xb09a92, 0x3a1d1b, 0xc96050),
-        "niru-root-and-stone" => (0x17100b, 0xeadfd2, 0xb5a08c, 0x3a2a1e, 0xc19768),
-        "niru-blue-horizon" => (0x0b1821, 0xdce6eb, 0x93a6b2, 0x243846, 0x86aec8),
-        "niru-the-norns" => (0x111110, 0xece9e4, 0xa6a19b, 0x3b3936, 0xc9c2b9),
-        "niru-winter-nights" => (0x1f232b, 0xead9c3, 0xb9aa9a, 0x4e5157, 0xd8c4aa),
-        _ => return None,
-    };
+    // The five base colours of a built-in theme; the launcher derives its
+    // own surface and selection shades from them.
+    let [background, foreground, muted, border, accent] = nirukit::theme::builtin_colors(name)?;
     Some(Palette {
         background,
         surface: blend(background, foreground, 0.08),
@@ -416,6 +395,8 @@ fn builtin_theme(name: &str) -> Option<Palette> {
     })
 }
 
+/// The launcher's own mix (not `nirukit::theme::blend`, which rounds a few
+/// colour pairs one step apart): the derived shades stay as they were.
 fn blend(a: u32, b: u32, amount: f32) -> u32 {
     let mix = |x: u32, y: u32| {
         let x = (x & 0xff) as f32;
