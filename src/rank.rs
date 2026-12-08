@@ -66,184 +66,40 @@ pub(crate) fn save_runtime_favorites(keys: &[String]) {
     let _ = std::fs::write(path, text);
 }
 
-/// True when every character of `needle` appears in `haystack` in order.
-pub(crate) fn subsequence(haystack: &str, needle: &str) -> bool {
-    let mut wanted = needle.chars();
-    let Some(mut next) = wanted.next() else {
-        return true;
-    };
-    for ch in haystack.chars() {
-        if ch == next {
-            match wanted.next() {
-                Some(ch) => next = ch,
-                None => return true,
-            }
-        }
-    }
-    false
-}
+pub(crate) use nirukit::search::{term_rank, Highlight};
 
-/// How strongly one word matches an item; lower is better.
-///
-/// The order is deliberate: exact and prefix matches stay in front of a
-/// multiword hit, metadata comes after the visible name, and fuzzy matching is
-/// last so a typo never hides an obvious result.
-pub(crate) fn term_rank(
-    term: &str,
-    name: &str,
-    label: &str,
-    group: &str,
-    detail: &str,
-    keywords: &str,
-) -> Option<u8> {
-    if name == term {
-        Some(0)
-    } else if name.starts_with(term) || label.starts_with(term) {
-        Some(1)
-    } else if name
-        .split(|ch: char| !ch.is_alphanumeric())
-        .any(|word| word == term)
-    {
-        Some(2)
-    } else if name.contains(term) || label.contains(term) {
-        Some(3)
-    } else if keywords.contains(term) || group.contains(term) || detail.contains(term) {
-        Some(4)
-    } else if term.chars().count() >= 3 && (subsequence(name, term) || subsequence(label, term)) {
-        Some(5)
-    } else {
-        None
+impl nirukit::search::Entry for Item {
+    fn key(&self) -> &str {
+        &self.key
+    }
+    fn fields(&self) -> nirukit::search::Fields {
+        nirukit::search::Fields::new(
+            &self.name,
+            &self.label(),
+            &self.group,
+            &self.detail,
+            &self.keywords,
+        )
+    }
+    fn favorite(&self) -> bool {
+        self.favorite
     }
 }
 
-/// The lowercased text of one row that a query is matched against, plus the
-/// same text with diacritics folded (`é` → `e`, `å`/`ä` → `a`).
-pub(crate) struct SearchFields {
-    pub(crate) exact: [String; 5],
-    pub(crate) folded: [String; 5],
-}
-
-impl SearchFields {
-    pub(crate) fn new(item: &Item) -> Self {
-        let exact = [
-            item.name.to_lowercase(),
-            item.label().to_lowercase(),
-            item.group.to_lowercase(),
-            item.detail.to_lowercase(),
-            item.keywords.to_lowercase(),
-        ];
-        let folded = exact.clone().map(|text| compose::fold(&text));
-        Self { exact, folded }
-    }
-
-    /// The rank of one lowercase term; lower is better. A match on the exact
-    /// text ranks ahead of the same kind of match that needed folding, so
-    /// `é` finds `é` first, while `e` still finds `é`.
-    pub(crate) fn rank(&self, term: &str) -> Option<u8> {
-        let [name, label, group, detail, keywords] = &self.exact;
-        let exact = term_rank(term, name, label, group, detail, keywords).map(|rank| rank * 2);
-        let term = compose::fold(term);
-        let [name, label, group, detail, keywords] = &self.folded;
-        let folded =
-            term_rank(&term, name, label, group, detail, keywords).map(|rank| rank * 2 + 1);
-        match (exact, folded) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
-    }
-}
-
-/// The part of a row a query matched, for drawing.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Highlight {
-    /// Character positions in `Item::label()` to underline.
-    pub(crate) positions: Vec<usize>,
-    /// A keyword or detail word, when the visible label did not match.
-    pub(crate) keyword: Option<String>,
-}
-
-/// Where each query term matched a row: a substring of the label (exact,
-/// then with diacritics folded), else its letters in order, else a word from
-/// the keywords or detail.
+/// Where each query term matched a row (`nirukit::search::highlight` on the
+/// row's label, keywords and detail).
 pub(crate) fn highlight(item: &Item, query: &str) -> Highlight {
-    // One lowercase character per label character, so positions line up.
-    let lower: Vec<char> = item
-        .label()
-        .chars()
-        .map(|ch| ch.to_lowercase().next().unwrap_or(ch))
-        .collect();
-    let folded: Vec<char> = lower.iter().map(|&ch| compose::fold_char(ch)).collect();
-    let mut found = Highlight::default();
-    for term in query.to_lowercase().split_whitespace() {
-        let term: Vec<char> = term.chars().collect();
-        let term_folded: Vec<char> = term.iter().map(|&ch| compose::fold_char(ch)).collect();
-        let at = |haystack: &[char], needle: &[char]| {
-            (needle.len() <= haystack.len())
-                .then(|| {
-                    // Prefer a match at the start of a word.
-                    let starts: Vec<usize> = (0..=haystack.len() - needle.len())
-                        .filter(|&start| haystack[start..start + needle.len()] == *needle)
-                        .collect();
-                    starts
-                        .iter()
-                        .copied()
-                        .find(|&start| start == 0 || !haystack[start - 1].is_alphanumeric())
-                        .or_else(|| starts.first().copied())
-                })
-                .flatten()
-        };
-        if let Some(start) = at(&lower, &term).or_else(|| at(&folded, &term_folded)) {
-            found.positions.extend(start..start + term.len());
-            continue;
-        }
-        if term.len() >= 3 {
-            let mut positions = Vec::new();
-            let mut wanted = term_folded.iter().peekable();
-            for (index, ch) in folded.iter().enumerate() {
-                if wanted.peek() == Some(&ch) {
-                    positions.push(index);
-                    wanted.next();
-                }
-            }
-            if wanted.peek().is_none() {
-                found.positions.extend(positions);
-                continue;
-            }
-        }
-        if found.keyword.is_none() {
-            let wanted: String = term_folded.iter().collect();
-            found.keyword = item
-                .keywords
-                .split_whitespace()
-                .chain(item.detail.split_whitespace())
-                .find(|word| compose::fold(&word.to_lowercase()).contains(&wanted))
-                .map(|word| {
-                    word.trim_matches(|ch: char| !ch.is_alphanumeric())
-                        .to_string()
-                })
-                .filter(|word| !word.is_empty());
-        }
-    }
-    found.positions.sort_unstable();
-    found.positions.dedup();
-    found
+    nirukit::search::highlight(&item.label(), &item.keywords, &item.detail, query)
 }
 
-/// The ordered rows for a query, and which of them form the "Recent" block.
-pub(crate) struct Ranked {
-    pub(crate) order: Vec<usize>,
-    pub(crate) recent: std::ops::Range<usize>,
-}
-
-/// How many recent rows an empty query shows after the favourites.
-pub(crate) const RECENT_ROWS: usize = 5;
+pub(crate) use nirukit::search::Ranked;
 
 #[cfg(test)]
 pub(crate) fn filtered(items: &[Item], query: &str, usage: &usage::Usage) -> Vec<usize> {
     ranked(items, query, usage, false).order
 }
 
-/// Order rows for a query.
+/// Order rows for a query with the suite's engine (`nirukit::search`).
 ///
 /// Favourites come first. While searching, the text match decides; launch
 /// frecency only orders rows whose match is equally good, so a better match
@@ -251,85 +107,7 @@ pub(crate) fn filtered(items: &[Item], query: &str, usage: &usage::Usage) -> Vec
 /// most recently launched rows (up to five) follow the favourites, then the
 /// rest alphabetically.
 pub(crate) fn ranked(items: &[Item], query: &str, usage: &usage::Usage, recent: bool) -> Ranked {
-    let mut favorites: Vec<usize> = items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| item.favorite)
-        .map(|(index, _)| index)
-        .collect();
-    favorites.sort_by_key(|index| items[*index].label().to_lowercase());
-    favorites.truncate(5);
-    let pinned: std::collections::HashSet<usize> = favorites.iter().copied().collect();
-    let q = query.trim().to_lowercase();
-    let terms: Vec<&str> = q.split_whitespace().collect();
-    let recent_rows: Vec<usize> = if recent && terms.is_empty() && !usage.is_empty() {
-        let mut used: Vec<(u64, usize)> = items
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| !pinned.contains(index))
-            .filter_map(|(index, item)| usage.last(&item.key).map(|stamp| (stamp, index)))
-            .collect();
-        // Newest first; one row per key even if a key appears twice.
-        used.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        let mut seen = std::collections::HashSet::new();
-        used.into_iter()
-            .filter(|(_, index)| seen.insert(items[*index].key.as_str()))
-            .map(|(_, index)| index)
-            .take(RECENT_ROWS)
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let recent_set: std::collections::HashSet<usize> = recent_rows.iter().copied().collect();
-    let mut hits: Vec<(bool, u16, std::cmp::Reverse<u32>, usize, String, usize)> = items
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| !recent_set.contains(i))
-        .filter_map(|(i, item)| {
-            let label = item.label().to_lowercase();
-            let rank = if terms.is_empty() {
-                0
-            } else {
-                let fields = SearchFields::new(item);
-                let mut total = 0u16;
-                for term in &terms {
-                    total += u16::from(fields.rank(term)?);
-                }
-                total
-            };
-            // Frecency and a shorter label are closer matches only while
-            // searching; with an empty field the list stays alphabetical.
-            let (frecency, length) = if terms.is_empty() {
-                (0, 0)
-            } else {
-                (usage.score(&item.key), label.len())
-            };
-            Some((
-                !pinned.contains(&i),
-                rank,
-                std::cmp::Reverse(frecency),
-                length,
-                label,
-                i,
-            ))
-        })
-        .collect();
-    hits.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then_with(|| a.1.cmp(&b.1))
-            .then_with(|| a.2.cmp(&b.2))
-            .then_with(|| a.3.cmp(&b.3))
-            .then_with(|| a.4.cmp(&b.4))
-            .then_with(|| a.5.cmp(&b.5))
-    });
-    let pinned_count = hits.iter().take_while(|hit| !hit.0).count();
-    let mut order: Vec<usize> = hits.into_iter().map(|hit| hit.5).collect();
-    let recent_range = pinned_count..pinned_count + recent_rows.len();
-    order.splice(pinned_count..pinned_count, recent_rows);
-    Ranked {
-        order,
-        recent: recent_range,
-    }
+    nirukit::search::rank(items, query, usage, recent)
 }
 
 pub(crate) fn system_action_priority(group: &str) -> u8 {
