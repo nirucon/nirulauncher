@@ -267,13 +267,19 @@ fn scan_dir(
     let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
     paths.sort();
     for path in paths {
-        let Ok(file_type) = std::fs::symlink_metadata(&path).map(|m| m.file_type()) else {
+        let Ok(mut file_type) = std::fs::symlink_metadata(&path).map(|m| m.file_type()) else {
             continue;
         };
-        // Do not follow directory symlinks: an applications directory must not
-        // turn discovery into an unbounded walk.
+        // A symlink to a file is read like the file itself (NIRUX links the
+        // suite apps' entries into its current generation), with the ID taken
+        // from the link's name. Directory symlinks are never followed, so an
+        // applications directory cannot turn discovery into an unbounded walk;
+        // dangling links are skipped.
         if file_type.is_symlink() {
-            continue;
+            match std::fs::metadata(&path) {
+                Ok(target) if target.is_file() => file_type = target.file_type(),
+                _ => continue,
+            }
         }
         let relative = path
             .file_name()
@@ -356,6 +362,55 @@ pub fn matching(apps: &[App], query: &str) -> Vec<App> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_dir_follows_file_symlinks_but_not_directory_symlinks() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!(
+            "nirulauncher-scan-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let apps_dir = root.join("applications");
+        let target = root.join("generation/share/applications");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&apps_dir).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let entry = |name: &str| {
+            format!("[Desktop Entry]\nType=Application\nName={name}\nExec=/bin/true\n")
+        };
+        std::fs::write(apps_dir.join("plain.desktop"), entry("Plain")).unwrap();
+        // The link's name is the ID, not the target's.
+        std::fs::write(target.join("real-name.desktop"), entry("Linked")).unwrap();
+        symlink(
+            target.join("real-name.desktop"),
+            apps_dir.join("linked.desktop"),
+        )
+        .unwrap();
+        // A directory symlink is not walked.
+        std::fs::write(outside.join("hidden.desktop"), entry("Hidden")).unwrap();
+        symlink(&outside, apps_dir.join("subdir")).unwrap();
+        // A dangling link is skipped.
+        symlink(root.join("missing.desktop"), apps_dir.join("gone.desktop")).unwrap();
+
+        let mut seen = std::collections::HashSet::new();
+        let mut apps = Vec::new();
+        scan_dir(&apps_dir, "", &mut seen, &mut apps);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let mut ids: Vec<(&str, &str)> = apps
+            .iter()
+            .map(|app| (app.id.as_str(), app.name.as_str()))
+            .collect();
+        ids.sort();
+        assert_eq!(
+            ids,
+            vec![("linked.desktop", "Linked"), ("plain.desktop", "Plain")]
+        );
+    }
 
     #[test]
     fn exec_quoting_and_field_codes() {

@@ -4,6 +4,14 @@
 
 Version 0.26.1.
 
+- **Fix: the suite's own apps are back in the launcher.** Since NIRUX app
+  generations, the entries of NIRUSETTINGS, NIRUNOTE, NIRUSYS, NIRUSTORE,
+  NIRUTODAY, NIRUGAME, NIRUFLOW, NIRUSEC and the other suite apps in
+  `~/.local/share/applications` are symlinks into NIRUX's current
+  generation, and app discovery skipped every symlink (since 0.23.0, to
+  avoid walking directory symlinks). A symlink to a `.desktop` file is now
+  read like the file itself, with the ID from the link's name; a symlink
+  to a directory is still never walked, and a dangling link is skipped.
 - Tests: every test that starts helpers (Xvfb, dbus-daemon, dbus-monitor,
   fixtures) runs in a process group of its own (`tests/pgroup.sh`, with
   setsid). When the test ends, fails or is interrupted, whatever is still
