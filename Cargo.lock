@@ -247,7 +247,7 @@ source = "git+https://github.com/nirucon/niruicons?tag=v0.1.1#e77a5d8ed045fb70bf
 [[package]]
 name = "nirukit"
 version = "0.7.0"
-source = "git+https://github.com/nirucon/nirukit?branch=p8a-search#6c7343093bb170109036a0d0c12743e1615c0ea5"
+source = "git+https://github.com/nirucon/nirukit?tag=v0.7.0#d4b1ef0e124f01bcea5a88e3a9a23271921937e8"
 dependencies = [
  "ab_glyph",
  "libc",

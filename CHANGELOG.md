@@ -1,9 +1,8 @@
 # Changelog
 
-## 0.27.0 (unreleased)
+## 0.27.0 (2026-12-08)
 
-Needs NIRUKIT 0.7.0 (`nirukit::search`); `Cargo.toml` follows NIRUKIT's
-`p8a-search` branch until 0.7.0 is tagged. Works best with the
+Needs NIRUKIT 0.7.0 (`nirukit::search`). Works best with the
 NIRUSETTINGS that has `--show ID` and the NIRUNOTIFY that has `--center`
 (NIRUX phase 8a). No key binding changes.
 
