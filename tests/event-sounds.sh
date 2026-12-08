@@ -2,6 +2,9 @@
 # Event and per-app sounds in the Sound view, driven through a fake `nirux`
 # (a JSON fixture plus an argv log) under Xvfb.
 # Usage: event-sounds.sh /path/to/nirulauncher
+# Its own process group: whatever it starts ends with it (tests/pgroup.sh).
+# shellcheck disable=SC1091
+. "$(dirname "$0")/pgroup.sh"
 set -eu
 BIN=${1:?usage: event-sounds.sh BIN}
 BIN=$(CDPATH='' cd -- "$(dirname "$BIN")" && pwd)/$(basename "$BIN")

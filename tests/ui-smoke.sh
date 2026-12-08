@@ -1,5 +1,8 @@
 #!/bin/sh
 # Real X11 smoke test: discovery, search, argv launch, Escape and singleton.
+# Its own process group: whatever it starts ends with it (tests/pgroup.sh).
+# shellcheck disable=SC1091
+. "$(dirname "$0")/pgroup.sh"
 set -eu
 BIN=${1:?usage: ui-smoke.sh BIN}
 BIN=$(CDPATH='' cd -- "$(dirname "$BIN")" && pwd)/$(basename "$BIN")

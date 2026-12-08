@@ -8,6 +8,9 @@
 # the same interleaving.
 #
 # Usage: first-frame.sh BIN FIRST_FRAME_TOOL [BASE] [DISPLAY_NUMBER]
+# Its own process group: whatever it starts ends with it (tests/pgroup.sh).
+# shellcheck disable=SC1091
+. "$(dirname "$0")/pgroup.sh"
 set -eu
 BIN=$(CDPATH='' cd -- "$(dirname "$1")" && pwd)/$(basename "$1")
 TOOL=$(CDPATH='' cd -- "$(dirname "$2")" && pwd)/$(basename "$2")

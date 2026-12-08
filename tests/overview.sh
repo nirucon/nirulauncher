@@ -3,6 +3,9 @@
 # against a real X server: a hand-made NIRUWM state with two monitors,
 # generated thumbnails and a stub niructl that records its argv.
 # Usage: overview.sh BIN [SCREENSHOT_DIR]
+# Its own process group: whatever it starts ends with it (tests/pgroup.sh).
+# shellcheck disable=SC1091
+. "$(dirname "$0")/pgroup.sh"
 set -eu
 BIN=${1:?usage: overview.sh BIN [SCREENSHOT_DIR]}
 BIN=$(CDPATH='' cd -- "$(dirname "$BIN")" && pwd)/$(basename "$BIN")

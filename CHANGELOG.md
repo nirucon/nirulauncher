@@ -4,6 +4,11 @@
 
 Version 0.26.1.
 
+- Tests: every test that starts helpers (Xvfb, dbus-daemon, dbus-monitor,
+  fixtures) runs in a process group of its own (`tests/pgroup.sh`, with
+  setsid). When the test ends, fails or is interrupted, whatever is still
+  in that group is ended, so a run leaves no orphans behind. Only that
+  group is signalled.
 - The keys view (Super+/) lists **Binding modes** in its place in NIRUWM's
   order, after Floating windows: the key that enters a mode
   (Super+Alt+R, resize) and each mode's own keys ("Resize mode: H",

@@ -4,6 +4,9 @@
 # once something is typed, Ctrl+Q and Ctrl+W quit (also NIRUPANEL).
 #
 # Usage: keys.sh /path/to/nirulauncher [DISPLAY_NUMBER]
+# Its own process group: whatever it starts ends with it (tests/pgroup.sh).
+# shellcheck disable=SC1091
+. "$(dirname "$0")/pgroup.sh"
 set -eu
 # F1 through XTest: older xdotool sends `key F1` as Alt+F1 (tests/presskey.py).
 presskey() { python3 -I "$(dirname "$0")/presskey.py" "$@"; }

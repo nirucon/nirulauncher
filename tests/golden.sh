@@ -7,6 +7,9 @@
 # layer simply leaves those images out.
 #
 # Usage: golden.sh BINARY OUT_DIR [DISPLAY_NUMBER]
+# Its own process group: whatever it starts ends with it (tests/pgroup.sh).
+# shellcheck disable=SC1091
+. "$(dirname "$0")/pgroup.sh"
 set -eu
 BIN=$(CDPATH='' cd -- "$(dirname "$1")" && pwd)/$(basename "$1")
 HERE=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)

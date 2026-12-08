@@ -8,6 +8,9 @@
 #    the Health view asks each provider query at most once.
 #
 # Usage: first-paint.sh /path/to/nirulauncher
+# Its own process group: whatever it starts ends with it (tests/pgroup.sh).
+# shellcheck disable=SC1091
+. "$(dirname "$0")/pgroup.sh"
 set -eu
 BIN=${1:?usage: first-paint.sh BIN}
 BIN=$(CDPATH='' cd -- "$(dirname "$BIN")" && pwd)/$(basename "$BIN")

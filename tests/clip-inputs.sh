@@ -9,6 +9,9 @@
 #
 # SHOTS=DIR saves screenshots of the views there.
 # Usage: clip-inputs.sh /path/to/nirulauncher
+# Its own process group: whatever it starts ends with it (tests/pgroup.sh).
+# shellcheck disable=SC1091
+. "$(dirname "$0")/pgroup.sh"
 set -eu
 BIN=${1:?usage: clip-inputs.sh BIN}
 BIN=$(CDPATH='' cd -- "$(dirname "$BIN")" && pwd)/$(basename "$BIN")

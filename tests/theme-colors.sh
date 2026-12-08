@@ -1,6 +1,9 @@
 #!/bin/sh
 # Exact rendered focus/background colours for every built-in launcher theme.
 # Usage: theme-colors.sh /path/to/nirulauncher
+# Its own process group: whatever it starts ends with it (tests/pgroup.sh).
+# shellcheck disable=SC1091
+. "$(dirname "$0")/pgroup.sh"
 set -eu
 BIN="${1:?path to nirulauncher binary}"
 export DISPLAY=":${XVFB_DISPLAY:-92}"
