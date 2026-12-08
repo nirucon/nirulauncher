@@ -112,10 +112,48 @@ pub(crate) fn schema_rows(text: &str) -> Vec<Item> {
     let s = |t: &toml::Table, k: &str| t.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let component = s(&doc, "component");
     let program = s(&doc, "name");
-    if component.is_empty() {
-        return Vec::new();
-    }
     let mut items = Vec::new();
+    // Switches (`switches.toml`): a `nirux` command each, with its own id.
+    for row in doc
+        .get("switch")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_table())
+    {
+        let (id, label) = (s(row, "id"), s(row, "label"));
+        let Some((comp, key)) = id.split_once(':') else {
+            continue;
+        };
+        if label.is_empty() {
+            continue;
+        }
+        let (section, group, help) = (s(row, "section"), s(row, "group"), s(row, "help"));
+        let detail = if group.is_empty() || group == section {
+            format!("{section} · switch")
+        } else {
+            format!("{section} › {group} · switch")
+        };
+        items.push(Item {
+            key: format!("{SETTING_PREFIX}{id}"),
+            group: String::new(),
+            name: label,
+            detail,
+            keywords: format!(
+                "settings {} {key} {comp} {HELP_MARK}{help}",
+                key.replace(['.', '_', '-'], " ")
+            ),
+            favorite: false,
+            target: Target::Spawn {
+                argv: vec!["nirusettings".into(), "--show".into(), id.clone()],
+                terminal: false,
+                path: None,
+            },
+        });
+    }
+    if component.is_empty() {
+        return items;
+    }
     for (list, noun) in [("setting", ""), ("table", "list")] {
         let Some(rows) = doc.get(list).and_then(|v| v.as_array()) else {
             continue;
@@ -524,6 +562,15 @@ group = "Scratchpads"
             "A simpler lock screen while on battery."
         );
         assert!(schema_rows("not toml [").is_empty());
+        let switches = schema_rows(
+            "format = 1\n[[switch]]\nid = \"nirux:autoupdate\"\nsection = \"System\"\n\
+             group = \"Updates\"\nlabel = \"Nightly update\"\nhelp = \"At night.\"\n\
+             status = [\"nirux\"]\non_when = [\"x\"]\non = [\"nirux\"]\noff = [\"nirux\"]\n",
+        );
+        assert_eq!(switches.len(), 1);
+        assert_eq!(switches[0].key, "setting:nirux:autoupdate");
+        assert_eq!(switches[0].detail, "System › Updates · switch");
+        assert_eq!(setting_help(&switches[0]), "At night.");
         // Found by the label, the key and the help text.
         let usage = usage::Usage::default();
         assert_eq!(ranked(&rows, "battery", &usage, false).order[0], 0);
