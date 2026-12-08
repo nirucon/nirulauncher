@@ -1,8 +1,6 @@
 # Changelog
 
-## Unreleased (b-tidy)
-
-Version 0.26.1.
+## 0.26.1 (2026-12-08)
 
 - **Fix: the suite's own apps are back in the launcher.** Since NIRUX app
   generations, the entries of NIRUSETTINGS, NIRUNOTE, NIRUSYS, NIRUSTORE,
