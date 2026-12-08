@@ -4,6 +4,12 @@
 
 Version 0.26.1.
 
+- The keys view (Super+/) lists **Binding modes** in its place in NIRUWM's
+  order, after Floating windows: the key that enters a mode
+  (Super+Alt+R, resize) and each mode's own keys ("Resize mode: H",
+  "Resize mode: Escape"), read from `niructl keys --json` like every
+  other NIRUWM key. They used to come last, after the apps' own groups.
+  A mode's own keys are shown, not run (they only work inside the mode).
 - Tests: `tests/golden.sh` presses F1 through XTest (`tests/presskey.py`),
   like the other tests, so the help images are of the help layer on
   Ubuntu's older xdotool too (it sends `key F1` as Alt+F1). The 48 golden

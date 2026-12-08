@@ -51,7 +51,10 @@ struct Entry {
     conflicts: Vec<String>,
 }
 
-/// The order NIRUWM lists its groups in; registered apps follow.
+/// The order NIRUWM lists its groups in (niruwm `bindings::GROUPS`);
+/// registered apps follow. "Binding modes" holds the keys that enter a
+/// mode (Super+Alt+R for resize) and each mode's own keys, which niructl
+/// labels "Resize mode: H" and sends without an action (shown, not run).
 const GROUPS: &[&str] = &[
     "Apps and launchers",
     "Session",
@@ -60,6 +63,7 @@ const GROUPS: &[&str] = &[
     "Focus and windows",
     "Workspaces",
     "Floating windows",
+    "Binding modes",
     "Screenshots and color",
     "Hardware keys",
 ];
@@ -341,6 +345,43 @@ mod tests {
         assert!(matches!(&items[2].target, Target::Spawn { argv, .. } if argv[0] == "nirudictate"));
         assert_eq!(items[3].group, "Problems");
         assert!(parse_sheet("{}").is_none());
+    }
+
+    #[test]
+    fn binding_modes_are_a_group_in_niruwm_order() {
+        // As niructl keys --json (NIRUWM 0.41) prints them: the key that
+        // enters the mode runs, the mode's own keys are shown only.
+        let json = r#"{"version":1,"entries":[
+          {"keys":"Print","label":"Print","mods":0,"keysym":65377,"action":"spawn nirushot --full",
+           "run":null,"description":"Screenshot","group":"Screenshots and color","source":"niruwm","app":null,"conflicts":[]},
+          {"keys":"super+alt+r","label":"Super+Alt+R","mods":72,"keysym":114,"action":"mode resize",
+           "run":null,"description":"Enter the resize mode","group":"Binding modes","source":"niruwm","app":null,"conflicts":[]},
+          {"keys":"h","label":"Resize mode: H","mods":0,"keysym":0,"action":null,"run":null,
+           "description":"Narrower","group":"Binding modes","source":"niruwm","app":null,"conflicts":[]},
+          {"keys":"Escape","label":"Resize mode: Escape","mods":0,"keysym":0,"action":null,"run":null,
+           "description":"Leave the binding mode","group":"Binding modes","source":"niruwm","app":null,"conflicts":[]},
+          {"keys":"super+f","label":"Super+F","mods":64,"keysym":102,"action":"togglefloating","run":null,
+           "description":"Float","group":"Floating windows","source":"niruwm","app":null,"conflicts":[]}]}"#;
+        let all = parse_sheet(json).unwrap();
+        let heads: Vec<&str> = all
+            .iter()
+            .filter(|i| is_heading(i))
+            .map(|i| i.name.as_str())
+            .collect();
+        assert_eq!(
+            heads,
+            ["Floating windows", "Binding modes", "Screenshots and color"]
+        );
+        let modes: Vec<&Item> = all
+            .iter()
+            .filter(|i| !is_heading(i) && i.group == "Binding modes")
+            .collect();
+        assert_eq!(modes.len(), 3);
+        assert_eq!(modes[0].detail, "Super+Alt+R");
+        assert!(matches!(&modes[0].target, Target::RunKey(k) if k == "super+alt+r"));
+        assert_eq!(modes[1].detail, "Resize mode: H");
+        assert!(matches!(modes[1].target, Target::Info));
+        assert_eq!(modes[2].name, "Leave the binding mode");
     }
 
     #[test]
