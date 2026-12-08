@@ -144,7 +144,7 @@ pub(crate) fn schema_rows(text: &str) -> Vec<Item> {
                 name: label,
                 detail,
                 keywords: format!(
-                    "settings {} {key} {component} {program} {help}",
+                    "settings {} {key} {component} {program}{HELP_MARK}{help}",
                     key.replace(['.', '_'], " ")
                 ),
                 favorite: false,
@@ -169,18 +169,15 @@ pub(crate) fn setting_id(item: &Item) -> Option<&str> {
     item.key.strip_prefix(SETTING_PREFIX)
 }
 
+/// Where a setting row's help text starts in its keywords.
+const HELP_MARK: char = '\u{1f}';
+
 /// One more line about a setting for the preview: its help text.
 pub(crate) fn setting_help(item: &Item) -> String {
-    // The keywords are "settings <key words> <key> <component> <program> <help>".
-    let key = setting_id(item)
-        .and_then(|id| id.split_once(':'))
-        .map(|(_, k)| k)
-        .unwrap_or("");
     item.keywords
-        .split_once(&format!(" {key} "))
-        .and_then(|(_, rest)| rest.splitn(3, ' ').nth(2))
-        .unwrap_or("")
-        .to_string()
+        .split_once(HELP_MARK)
+        .map(|(_, help)| help.to_string())
+        .unwrap_or_default()
 }
 
 // --------------------------------------------------------------- commands

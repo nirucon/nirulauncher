@@ -142,6 +142,34 @@ enum Hit {
     Clip(usize),
     /// The clipboard card: the launcher's clipboard view.
     Clipboard,
+    /// An open window the search found.
+    Window(usize),
+    /// A `nirux` or `niructl` command the search found.
+    Command(usize),
+    /// A clipboard entry the search found.
+    Found(usize),
+    /// A notification the search found.
+    Notice(usize),
+    /// The notifications card: the notification centre.
+    Notices,
+    /// The best answer of all groups, drawn first.
+    Top,
+}
+
+impl Group {
+    /// The target of row `i` of this group.
+    fn hit(self, i: usize) -> Hit {
+        match self {
+            Group::Windows => Hit::Window(i),
+            Group::Settings => Hit::Setting(i),
+            Group::Keys => Hit::Key(i),
+            Group::Commands => Hit::Command(i),
+            Group::Computers => Hit::Computer(i),
+            Group::Clips => Hit::Found(i),
+            Group::Notices => Hit::Notice(i),
+            Group::Manual => Hit::Manual(i),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -175,7 +203,12 @@ fn group_of(hit: Hit) -> u8 {
         Hit::Setting(_) => 7,
         Hit::Manual(_) => 8,
         Hit::File(_) => 9,
-        Hit::Clip(_) | Hit::Clipboard => 10,
+        Hit::Clip(_) | Hit::Clipboard | Hit::Notices => 10,
+        Hit::Window(_) => 11,
+        Hit::Command(_) => 12,
+        Hit::Found(_) => 13,
+        Hit::Notice(_) => 14,
+        Hit::Top => 15,
     }
 }
 
@@ -183,7 +216,15 @@ fn group_of(hit: Hit) -> u8 {
 fn is_result(hit: Hit) -> bool {
     matches!(
         hit,
-        Hit::Setting(_) | Hit::Key(_) | Hit::Manual(_) | Hit::File(_)
+        Hit::Setting(_)
+            | Hit::Key(_)
+            | Hit::Manual(_)
+            | Hit::File(_)
+            | Hit::Window(_)
+            | Hit::Command(_)
+            | Hit::Found(_)
+            | Hit::Notice(_)
+            | Hit::Top
     )
 }
 
@@ -200,6 +241,8 @@ enum Msg {
     Rows(Group, Vec<Item>),
     Clips(Vec<Item>),
     Notices(std::result::Result<data::Notices, String>),
+    /// Preview lines for a row key (a setting's value, a file's start).
+    Preview(String, Vec<String>),
 }
 
 struct Panel {
@@ -244,14 +287,21 @@ struct Panel {
     computer_cols: usize,
     /// What the search finds besides apps (`[panel] search`).
     search: Vec<String>,
-    /// NIRUWM's key bindings, read once on the first search.
-    keys: Source,
-    /// The launcher's settings and actions, read once on the first search.
-    settings: Source,
-    /// The manual's chapters and headings, read once on the first search.
-    manual: Source,
-    /// The computers as rows to search (row `k` is computer `k`).
-    computer_rows_found: Source,
+    /// The rows of every search group (`Group::NEAR`), read once on workers
+    /// after the first frame. The computers' row `k` is computer `k`.
+    found: HashMap<Group, Source>,
+    /// The apps with their search fields built once.
+    apps_index: nirukit::search::Index,
+    /// The best answer of all groups (the one order across kinds).
+    top: Option<Hit>,
+    /// Preview lines read on a worker (a setting's value, a file's start),
+    /// by row key.
+    previews: HashMap<String, Vec<String>>,
+    preview_asked: std::collections::HashSet<String>,
+    /// A command waits for a second Enter.
+    confirm_cmd: Option<usize>,
+    /// When the last key was pressed, for `NIRUPANEL_DEBUG` timing.
+    key_at: Option<Instant>,
     /// The file search (the Files view's), on a worker a newer query cancels.
     files: crate::modes::files::State,
     /// When the search last changed, for `NIRUPANEL_DEBUG`.
@@ -693,6 +743,7 @@ impl Panel {
         }
         let keymap = Keymap::load(&c);
         let cfg_search = cfg.panel.search.clone();
+        let apps_index = nirukit::search::Index::new(&items);
         let mut p = Self {
             c,
             root,
@@ -732,10 +783,16 @@ impl Panel {
             computer_rows,
             computer_cols: 1,
             search: cfg_search,
-            keys: Source::default(),
-            settings: Source::default(),
-            manual: Source::default(),
-            computer_rows_found: Source::default(),
+            found: Group::NEAR
+                .iter()
+                .map(|g| (*g, Source::default()))
+                .collect(),
+            apps_index,
+            top: None,
+            previews: HashMap::new(),
+            preview_asked: std::collections::HashSet::new(),
+            confirm_cmd: None,
+            key_at: None,
             files: Default::default(),
             searched: Instant::now(),
             clips: None,
@@ -902,6 +959,8 @@ impl Panel {
                 let _ = tx.send(Msg::Notices(data::notifications()));
             });
         }
+        // Every search group, so the first letter finds them in memory.
+        self.read_sources();
         if self.has("toggles") {
             for t in Toggle::ALL {
                 let tx = self.tx.clone();
@@ -945,6 +1004,7 @@ impl Panel {
         self.focus = 0;
         self.confirm = None;
         self.confirm_key = None;
+        self.confirm_cmd = None;
         self.moved = false;
         self.searched = Instant::now();
         self.filter_results();
@@ -956,49 +1016,84 @@ impl Panel {
         }
     }
 
-    /// What the search finds below the apps. The first search starts the
-    /// workers that read the key bindings, the settings and the manual;
-    /// every search starts a file search (two letters or more) that a newer
-    /// one cancels. Nothing here waits.
+    /// Start the workers that read the search groups, once, right after
+    /// the first frame: by the time a letter is typed they are in memory.
+    fn read_sources(&mut self) {
+        for g in Group::NEAR {
+            if !self.finds(g.name()) || g == Group::Computers {
+                continue;
+            }
+            let Some(source) = self.found.get_mut(&g) else {
+                continue;
+            };
+            if !source.ask() {
+                continue;
+            }
+            let tx = self.tx.clone();
+            let cfg = self.cfg.clone();
+            let own = self.win;
+            std::thread::spawn(move || {
+                let rows = match g {
+                    Group::Keys => search::key_items(),
+                    Group::Settings => search::settings_and_actions(&cfg),
+                    Group::Commands => crate::catalog::command_items(),
+                    Group::Clips => crate::modes::actions::clipboard_items(),
+                    Group::Notices => notice_rows(),
+                    Group::Windows => match x11rb::connect(None) {
+                        Ok((c, screen)) => {
+                            let root = c.setup().roots[screen].root;
+                            let mut rows = window_items(&c, root);
+                            rows.retain(|i| i.key != format!("window:{own}"));
+                            rows
+                        }
+                        Err(_) => Vec::new(),
+                    },
+                    _ => search::manual_items(),
+                };
+                let _ = tx.send(Msg::Rows(g, rows));
+            });
+        }
+    }
+
+    /// What the search finds below the apps, and the best answer of all.
+    /// Every search also starts a file search (two letters or more) that a
+    /// newer one cancels. Nothing here waits.
     fn filter_results(&mut self) {
         let q = self.query.trim().to_string();
+        self.top = None;
         if q.is_empty() {
-            for s in [
-                &mut self.keys,
-                &mut self.settings,
-                &mut self.manual,
-                &mut self.computer_rows_found,
-            ] {
+            for s in self.found.values_mut() {
                 s.shown.clear();
             }
             self.files.reset();
             return;
+        }
+        // A source not read yet (a group the user just turned on) is read now.
+        self.read_sources();
+        let query = nirukit::search::Query::new(&q);
+        let mut lists = Vec::new();
+        if self.finds("apps") {
+            lists.push(
+                self.apps_index
+                    .scored(nirukit::search::Kind::App, &query, &self.usage),
+            );
         }
         for g in Group::NEAR {
             if !self.finds(g.name()) {
                 continue;
             }
             let usage = &self.usage;
-            let source = match g {
-                Group::Keys => &mut self.keys,
-                Group::Settings => &mut self.settings,
-                Group::Manual => &mut self.manual,
-                _ => &mut self.computer_rows_found,
-            };
-            source.filter(&q, usage, g);
-            if g != Group::Computers && source.ask() {
-                let tx = self.tx.clone();
-                let cfg = self.cfg.clone();
-                std::thread::spawn(move || {
-                    let rows = match g {
-                        Group::Keys => search::key_items(),
-                        Group::Settings => search::settings_items(&cfg),
-                        _ => search::manual_items(),
-                    };
-                    let _ = tx.send(Msg::Rows(g, rows));
-                });
+            if let Some(source) = self.found.get_mut(&g) {
+                source.filter(&q, usage, g);
+                lists.push(source.scored(g, &query, usage));
             }
         }
+        self.top = nirukit::search::best_of(lists)
+            .first()
+            .map(|best| match Group::of(best.kind) {
+                None => Hit::App(best.index),
+                Some(g) => g.hit(best.index),
+            });
         if self.finds("files") && q.chars().count() >= 2 {
             self.files.request(&self.cfg.files, &q);
         } else {
@@ -1007,12 +1102,12 @@ impl Panel {
     }
 
     fn source(&self, g: Group) -> &Source {
-        match g {
-            Group::Keys => &self.keys,
-            Group::Settings => &self.settings,
-            Group::Manual => &self.manual,
-            _ => &self.computer_rows_found,
-        }
+        &self.found[&g]
+    }
+
+    /// A row of a group.
+    fn row(&self, g: Group, i: usize) -> Option<&Item> {
+        self.found.get(&g)?.get(i)
     }
 
     /// Whether search results stand in for the cards and computers now.
@@ -1262,6 +1357,13 @@ impl Panel {
         y += lh * 2 + pad;
         let modules = self.modules.clone();
         let searching = self.showing_results();
+        // The best answer of all, first: Enter takes it.
+        let top_h = if searching && self.top.is_some() {
+            self.draw_top(y, pad)?
+        } else {
+            0
+        };
+        y += top_h;
         let has_body = modules.iter().any(|m| BODY.contains(&m.as_str()));
         let own_room = !has_body && has_results(&modules, &self.search);
         let body = Self::body_height(
@@ -1271,7 +1373,7 @@ impl Panel {
             self.r.advance,
             self.w,
             own_room,
-        );
+        ) - top_h;
         // Without cards or computers the results get room of their own,
         // below the apps (or at the top without them).
         let mut results_done = !own_room;
@@ -1308,17 +1410,32 @@ impl Panel {
             }
         }
         // The footer: a notice, or the keys.
-        let focused = self.targets.get(self.focus).copied();
+        let focused = self
+            .targets
+            .get(self.focus)
+            .copied()
+            .map(|h| match (h, self.top) {
+                (Hit::Top, Some(top)) => top,
+                (h, _) => h,
+            });
         let footer = if !self.note.is_empty() {
             (self.note.clone(), pal.warning)
         } else if let Some(k) = self.confirm_key {
             let what = self
-                .keys
-                .get(k)
+                .row(Group::Keys, k)
                 .map(|i| format!("{} ({})", i.name, key_label(i)))
                 .unwrap_or_default();
             (
                 format!("{what}? Enter or a click again runs it, Esc cancels"),
+                pal.warning,
+            )
+        } else if let Some(k) = self.confirm_cmd {
+            let what = self
+                .row(Group::Commands, k)
+                .map(|i| i.name.clone())
+                .unwrap_or_default();
+            (
+                format!("Run {what} in a terminal? Enter or a click again runs it, Esc cancels"),
                 pal.warning,
             )
         } else if let Some(p) = self.confirm {
@@ -1343,8 +1460,7 @@ impl Panel {
             )
         } else if let Some(Hit::Key(i)) = focused {
             let runs = self
-                .keys
-                .get(i)
+                .row(Group::Keys, i)
                 .is_some_and(|v| !matches!(v.target, Target::Info));
             (
                 if runs {
@@ -1361,6 +1477,8 @@ impl Panel {
                 "Enter or click opens · Shift+Enter or middle-click opens its folder · Ctrl+C or right-click copies the path".into(),
                 pal.muted,
             )
+        } else if let Some(text) = self.hover.or(focused).and_then(|h| self.actions_of(h)) {
+            (text, pal.muted)
         } else if let Some(Hit::Setting(_) | Hit::Manual(_)) = focused {
             (
                 "Enter opens · arrows move between the groups · Esc clears".into(),
@@ -1412,6 +1530,16 @@ impl Panel {
         }
         self.r.present(&self.c, self.gc, self.win, self.w)?;
         self.c.flush()?;
+        if let Some(at) = self.key_at.take() {
+            if self.debug {
+                eprintln!(
+                    "nirupanel: key to frame {} us ('{}', top {:?})",
+                    at.elapsed().as_micros(),
+                    self.query.trim(),
+                    self.top.and_then(|t| self.describe(t)).map(|d| d.1)
+                );
+            }
+        }
         Ok(())
     }
 
@@ -1593,6 +1721,8 @@ impl Panel {
                     let (x, ty) = self.card(r, title)?;
                     let lines = self.notice_lines();
                     self.lines(x, ty, inner, bottom, &lines)?;
+                    // A click opens the notification centre.
+                    self.hits.push((r, Hit::Notices));
                 }
                 _ => {
                     let (x, ty) = self.card(r, "NOW PLAYING")?;
@@ -2080,6 +2210,297 @@ impl Panel {
 
     /// The room of the results when they have it to themselves: the
     /// results while searching, else a line that says what comes there.
+    /// The Top hit: the best answer of every group, in the one order across
+    /// kinds that the launcher's unified view and `--find` use. Returns the
+    /// height it took.
+    fn draw_top(&mut self, y: i32, pad: i32) -> Result<i32> {
+        let pal = self.cfg.palette;
+        let lh = i32::from(self.r.line_height);
+        let adv = i32::from(self.r.advance).max(1);
+        let Some(top) = self.top else { return Ok(0) };
+        let Some((kind, name, detail)) = self.describe(top) else {
+            return Ok(0);
+        };
+        let w = i32::from(self.w) - pad * 2;
+        let row = rect(pad as i16, y as i16, w, lh + 10);
+        let bg = self.row_box(row, Hit::Top, pal.surface)?;
+        let b = self.baseline(row.y, lh + 10);
+        let lead = format!("TOP HIT · {kind}");
+        let lw = (lead.chars().count() as i32 + 3) * adv;
+        self.text(row.x + 8, b, &lead, pal.warning, bg, lw)?;
+        let x = row.x + 8 + lw as i16;
+        let room = ((w - 16 - lw) / adv).max(4) as usize;
+        let name = wrap(name.trim(), room, 1).remove(0);
+        let used = name.chars().count();
+        self.text(x, b, &name, pal.foreground, bg, (used as i32 + 1) * adv)?;
+        if used + 4 < room && !detail.is_empty() {
+            let d = wrap(&detail, room - used - 2, 1).remove(0);
+            self.text(
+                x + ((used + 2) as i32 * adv) as i16,
+                b,
+                &d,
+                pal.muted,
+                bg,
+                (room - used - 2) as i32 * adv,
+            )?;
+        }
+        self.hits.push((row, Hit::Top));
+        self.targets.push(Hit::Top);
+        Ok(lh + 10 + pad / 2)
+    }
+
+    /// What a target is, its name and what it is about, for the Top hit.
+    fn describe(&self, hit: Hit) -> Option<(&'static str, String, String)> {
+        let row = |g: Group, i: usize| self.row(g, i);
+        Some(match hit {
+            Hit::App(i) => {
+                let item = self.items.get(i)?;
+                ("App", item.name.clone(), item.detail.clone())
+            }
+            Hit::Window(i) => {
+                let item = row(Group::Windows, i)?;
+                ("Window", item.name.clone(), item.group.clone())
+            }
+            Hit::Setting(i) => {
+                let item = row(Group::Settings, i)?;
+                let kind = if crate::catalog::setting_id(item).is_some() {
+                    "Setting"
+                } else {
+                    "Action"
+                };
+                (kind, item.name.clone(), item.detail.clone())
+            }
+            Hit::Key(i) => {
+                let item = row(Group::Keys, i)?;
+                ("Key", item.name.clone(), key_label(item))
+            }
+            Hit::Command(i) => {
+                let item = row(Group::Commands, i)?;
+                ("Command", item.name.clone(), item.detail.clone())
+            }
+            Hit::Computer(i) => {
+                let d = self.computer(i)?;
+                (
+                    "Computer",
+                    d.name.clone(),
+                    computer_detail(d, data::now()).0,
+                )
+            }
+            Hit::Found(i) => {
+                let item = row(Group::Clips, i)?;
+                ("Clipboard", item.name.clone(), String::new())
+            }
+            Hit::Notice(i) => {
+                let item = row(Group::Notices, i)?;
+                ("Notification", item.name.clone(), item.detail.clone())
+            }
+            Hit::Manual(i) => {
+                let item = row(Group::Manual, i)?;
+                ("Manual", item.name.clone(), item.detail.clone())
+            }
+            Hit::File(i) => {
+                let item = self.files.rows.get(i)?;
+                ("File", item.name.clone(), item.detail.clone())
+            }
+            Hit::Top => {
+                return self
+                    .top
+                    .filter(|h| *h != Hit::Top)
+                    .and_then(|h| self.describe(h))
+            }
+            _ => return None,
+        })
+    }
+
+    /// What Enter and the other keys do on a target, for the footer.
+    fn actions_of(&self, hit: Hit) -> Option<String> {
+        let hit = match hit {
+            Hit::Top => self.top?,
+            h => h,
+        };
+        Some(match hit {
+            Hit::App(_) => "Enter starts it · arrows move · Esc clears".into(),
+            Hit::Window(_) => "Enter or a click switches to the window · Esc clears".into(),
+            Hit::Setting(i)
+                if self
+                    .row(Group::Settings, i)
+                    .and_then(crate::catalog::setting_id)
+                    .is_some() =>
+            {
+                "Enter opens it in NIRUSETTINGS · Ctrl+C copies its id · Esc clears".into()
+            }
+            Hit::Command(i) => match self.row(Group::Commands, i).map(|r| &r.target) {
+                Some(Target::Copy(_)) => {
+                    "Enter copies it: it needs arguments, paste it in a terminal · Esc clears"
+                        .into()
+                }
+                _ => {
+                    "Enter runs it in a terminal (asks once) · Ctrl+C copies it · Esc clears".into()
+                }
+            },
+            Hit::Found(_) => "Enter or a click copies it back to the clipboard · Esc clears".into(),
+            Hit::Notice(_) | Hit::Notices => {
+                "Enter or a click opens the notification centre".into()
+            }
+            _ => return None,
+        })
+    }
+
+    /// Lines about the focused (or pointed at) result, under the results.
+    /// What needs reading (a setting's value, the start of a file) is read
+    /// on a worker the first time and kept.
+    fn preview_lines(&mut self, hit: Hit) -> Vec<(String, u32)> {
+        let pal = self.cfg.palette;
+        let hit = match hit {
+            Hit::Top => match self.top {
+                Some(h) => h,
+                None => return Vec::new(),
+            },
+            h => h,
+        };
+        let Some((kind, name, detail)) = self.describe(hit) else {
+            return Vec::new();
+        };
+        let mut out = vec![(
+            if detail.is_empty() {
+                format!("{kind} · {}", name.trim())
+            } else {
+                format!("{kind} · {} · {detail}", name.trim())
+            },
+            pal.foreground,
+        )];
+        let more = |text: String| (text, pal.muted);
+        match hit {
+            Hit::App(i) => {
+                if let Some(item) = self.items.get(i) {
+                    if !item.keywords.is_empty() {
+                        out.push(more(item.keywords.clone()));
+                    }
+                }
+            }
+            Hit::Window(i) => {
+                if let Some(item) = self.row(Group::Windows, i) {
+                    out.push(more(format!("Program: {}", item.keywords.trim())));
+                }
+            }
+            Hit::Setting(i) => {
+                let Some(item) = self.row(Group::Settings, i).cloned() else {
+                    return out;
+                };
+                match crate::catalog::setting_id(&item).map(str::to_string) {
+                    Some(id) => {
+                        let help = crate::catalog::setting_help(&item);
+                        match self.preview_of(&item.key, Preview::Setting(id.clone())) {
+                            Some(lines) => out.extend(lines.into_iter().map(more)),
+                            None => out.push(more(format!("{id} · reading its value…"))),
+                        }
+                        if !help.is_empty() {
+                            out.push(more(help));
+                        }
+                    }
+                    None if !item.keywords.is_empty() => out.push(more(item.keywords.clone())),
+                    None => {}
+                }
+            }
+            Hit::Command(i) => {
+                if let Some(item) = self.row(Group::Commands, i) {
+                    out.push(more(match &item.target {
+                        Target::Copy(_) => "Needs arguments: Enter copies it".to_string(),
+                        _ => "Runs in a terminal that stays open".to_string(),
+                    }));
+                }
+            }
+            Hit::Computer(i) => {
+                if let Some(d) = self.computer(i) {
+                    out.push(more(format!("{} · {} · {}", d.ip, d.os, d.host_name)));
+                }
+            }
+            Hit::Found(i) => {
+                if let Some(item) = self.row(Group::Clips, i) {
+                    out[0] = ("Clipboard".into(), pal.foreground);
+                    out.push(more(item.name.clone()));
+                }
+            }
+            Hit::Notice(i) => {
+                if let Some(item) = self.row(Group::Notices, i) {
+                    let body = item
+                        .keywords
+                        .strip_prefix("notification ")
+                        .and_then(|b| b.strip_prefix(item.detail.as_str()))
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if !body.is_empty() {
+                        out.push(more(body));
+                    }
+                }
+            }
+            Hit::Manual(i) => {
+                if let Some(item) = self.row(Group::Manual, i) {
+                    out.push(more(item.keywords.clone()));
+                }
+            }
+            Hit::File(i) => {
+                if let Some(item) = self.files.rows.get(i).cloned() {
+                    if let Some(path) = item.key.strip_prefix(crate::modes::files::KEY_PREFIX) {
+                        let path = path.to_string();
+                        out.push(more(path.clone()));
+                        match self.preview_of(&item.key, Preview::File(path)) {
+                            Some(lines) => out.extend(lines.into_iter().map(more)),
+                            None => out.push(more("…".into())),
+                        }
+                    }
+                }
+            }
+            Hit::Key(i) => {
+                if let Some(item) = self.row(Group::Keys, i) {
+                    if !item.detail.is_empty() && item.detail != key_label(item) {
+                        out.push(more(item.detail.clone()));
+                    }
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// Lines read for `key`, or `None` while a worker reads them.
+    fn preview_of(&mut self, key: &str, what: Preview) -> Option<Vec<String>> {
+        if let Some(lines) = self.previews.get(key) {
+            return Some(lines.clone());
+        }
+        if self.preview_asked.insert(key.to_string()) {
+            let tx = self.tx.clone();
+            let key = key.to_string();
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::Preview(key, what.read()));
+            });
+        }
+        None
+    }
+
+    /// The preview box: what the focused result is, and more about it.
+    fn draw_preview(&mut self, r: Rectangle) -> Result<()> {
+        let pal = self.cfg.palette;
+        self.boxed(r)?;
+        let focused = self.targets.get(self.focus).copied();
+        let lines = match self.hover.or(focused) {
+            Some(h) => self.preview_lines(h),
+            None => Vec::new(),
+        };
+        let lines = if lines.is_empty() {
+            vec![(
+                "Move to a result to see more about it here.".to_string(),
+                pal.muted,
+            )]
+        } else {
+            lines
+        };
+        let x = r.x + 8;
+        let inner = i32::from(r.width) - 16;
+        self.lines(x, r.y + 4, inner, r.y + r.height as i16 - 2, &lines)
+    }
+
     fn draw_results_room(&mut self, y: i32, area: i32, pad: i32, searching: bool) -> Result<i32> {
         if searching {
             return self.draw_results(y, area, pad);
@@ -2104,7 +2525,15 @@ impl Panel {
     fn draw_results(&mut self, y: i32, area: i32, pad: i32) -> Result<i32> {
         let gap = pad / 2;
         let w = i32::from(self.w) - pad * 2;
-        let r = rect(pad as i16, y as i16, w, area - gap);
+        let lh = i32::from(self.r.line_height);
+        // The preview takes three lines at the bottom when there is room.
+        let preview = if area >= lh * 14 {
+            (lh + 2) * 3 + 10
+        } else {
+            0
+        };
+        let cols = area - gap - if preview > 0 { preview + gap } else { 0 };
+        let r = rect(pad as i16, y as i16, w, cols);
         let files = self.finds("files");
         let near: Vec<Group> = Group::NEAR
             .iter()
@@ -2123,6 +2552,9 @@ impl Panel {
                 (r.x, w)
             };
             self.draw_files(rect(fx, r.y, fw, i32::from(r.height)))?;
+        }
+        if preview > 0 {
+            self.draw_preview(rect(pad as i16, (y + cols + gap) as i16, w, preview))?;
         }
         Ok(y + area)
     }
@@ -2166,6 +2598,38 @@ impl Panel {
                     }
                     Group::Settings => (
                         Hit::Setting(i),
+                        String::new(),
+                        pal.muted,
+                        item.name.clone(),
+                        item.detail.clone(),
+                        pal.foreground,
+                    ),
+                    Group::Windows => (
+                        Hit::Window(i),
+                        String::new(),
+                        pal.muted,
+                        item.name.clone(),
+                        item.group.clone(),
+                        pal.foreground,
+                    ),
+                    Group::Commands => (
+                        Hit::Command(i),
+                        "$".into(),
+                        pal.warning,
+                        item.name.clone(),
+                        item.detail.clone(),
+                        pal.foreground,
+                    ),
+                    Group::Clips => (
+                        Hit::Found(i),
+                        String::new(),
+                        pal.muted,
+                        item.name.clone(),
+                        String::new(),
+                        pal.foreground,
+                    ),
+                    Group::Notices => (
+                        Hit::Notice(i),
                         String::new(),
                         pal.muted,
                         item.name.clone(),
@@ -2223,7 +2687,7 @@ impl Panel {
             let text = if loading {
                 "Searching…".to_string()
             } else {
-                "Nothing among the key bindings, settings, computers or the manual matches."
+                "Nothing else matches: no window, setting, command, key binding, computer or manual topic."
                     .to_string()
             };
             self.lines(
@@ -2449,7 +2913,18 @@ impl Panel {
 
     /// Do what a target is for. `false` closes the panel.
     fn activate(&mut self, hit: Hit) -> bool {
+        // The Top hit is the row it stands for.
+        let hit = match hit {
+            Hit::Top => match self.top {
+                Some(h) if h != Hit::Top => h,
+                _ => return true,
+            },
+            h => h,
+        };
         self.note.clear();
+        if !matches!(hit, Hit::Command(_)) {
+            self.confirm_cmd = None;
+        }
         if !matches!(hit, Hit::Power(_)) {
             self.confirm = None;
         }
@@ -2459,7 +2934,7 @@ impl Panel {
         match hit {
             Hit::Computer(i) => self.on_computer(i, ComputerAction::Ssh),
             Hit::Key(i) => {
-                let Some(item) = self.keys.get(i).cloned() else {
+                let Some(item) = self.row(Group::Keys, i).cloned() else {
                     return true;
                 };
                 match item.target.clone() {
@@ -2495,11 +2970,11 @@ impl Panel {
                     }
                 }
             }
-            Hit::Setting(i) => match self.settings.get(i).cloned() {
+            Hit::Setting(i) => match self.row(Group::Settings, i).cloned() {
                 Some(item) => self.run_item(&item),
                 None => true,
             },
-            Hit::Manual(i) => match self.manual.get(i).cloned() {
+            Hit::Manual(i) => match self.row(Group::Manual, i).cloned() {
                 Some(item) => self.run_item(&item),
                 None => true,
             },
@@ -2509,6 +2984,39 @@ impl Panel {
                 None => true,
             },
             Hit::Clipboard => self.open_view("clipboard"),
+            Hit::Top => true,
+            Hit::Window(i) => {
+                let Some(Target::Focus(window)) =
+                    self.row(Group::Windows, i).map(|item| item.target.clone())
+                else {
+                    return true;
+                };
+                let key = format!("window:{window}");
+                self.close();
+                if let Ok(atom) = intern(&self.c, "_NET_ACTIVE_WINDOW") {
+                    let event = ClientMessageEvent::new(
+                        32,
+                        window,
+                        atom,
+                        [1, x11rb::CURRENT_TIME, 0, 0, 0],
+                    );
+                    let _ = self.c.send_event(
+                        false,
+                        self.root,
+                        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                        event,
+                    );
+                    let _ = self.c.flush();
+                }
+                record_usage(&key);
+                false
+            }
+            Hit::Command(i) => self.on_command(i),
+            Hit::Found(i) => match self.row(Group::Clips, i).cloned() {
+                Some(item) => self.run_item(&item),
+                None => true,
+            },
+            Hit::Notice(_) | Hit::Notices => self.open_centre(),
             Hit::App(i) => {
                 let item = self.items[i].clone();
                 if let Target::Spawn {
@@ -2585,6 +3093,50 @@ impl Panel {
                 false
             }
         }
+    }
+
+    /// A command: one with arguments to choose is copied; one without asks
+    /// once, then runs in a terminal that stays open. `false` closes.
+    fn on_command(&mut self, i: usize) -> bool {
+        let Some(item) = self.row(Group::Commands, i).cloned() else {
+            return true;
+        };
+        match item.target.clone() {
+            Target::Copy(text) => {
+                self.note = match copy_to_clipboard(&text) {
+                    Ok(()) => format!("Copied {text}: paste it in a terminal and fill it in"),
+                    Err(e) => e,
+                };
+                true
+            }
+            Target::Terminal { argv, hold } => {
+                if self.confirm_cmd != Some(i) {
+                    self.confirm_cmd = Some(i);
+                    return true;
+                }
+                self.confirm_cmd = None;
+                match spawn_terminal_command(&argv, hold, &self.cfg) {
+                    Ok(()) => {
+                        record_usage(&item.key);
+                        false
+                    }
+                    Err(e) => {
+                        self.note = e;
+                        true
+                    }
+                }
+            }
+            _ => true,
+        }
+    }
+
+    /// NIRUNOTIFY's notification centre (`nirunotify --center`).
+    fn open_centre(&mut self) -> bool {
+        if !data::on_path("nirunotify") {
+            self.note = "The notification centre needs NIRUNOTIFY".into();
+            return true;
+        }
+        self.spawn(&["nirunotify", "--center"])
     }
 
     /// Do something with a computer. `false` closes the panel. SSH runs
@@ -2746,7 +3298,7 @@ impl Panel {
             0 => app_cols,
             3 if searching => 1,
             3 => self.computer_cols.max(1),
-            4 | 7..=10 => 1,
+            4 | 7..=15 => 1,
             _ => 0,
         });
     }
@@ -2774,11 +3326,19 @@ impl Panel {
     }
 
     fn key(&mut self, e: KeyPressEvent) -> Result<bool> {
+        self.key_at = Some(Instant::now());
         let sym = self.keymap.symbol(e.detail, e.state);
         let ctrl = e.state.contains(KeyButMask::CONTROL);
         let shift = e.state.contains(KeyButMask::SHIFT);
         self.note.clear();
-        let focused = self.targets.get(self.focus).copied();
+        let focused = self
+            .targets
+            .get(self.focus)
+            .copied()
+            .map(|h| match (h, self.top) {
+                (Hit::Top, Some(top)) => top,
+                (h, _) => h,
+            });
         // The suite's quit keys; Escape keeps its layers below.
         if crate::stdkeys::is_quit(self.keymap.keysyms(e.detail), sym, e.state) {
             return Ok(false);
@@ -2797,6 +3357,28 @@ impl Panel {
                 Some(Hit::File(i)) => {
                     self.on_file(i, FileAction::CopyPath);
                 }
+                // A command or a setting's id, to paste elsewhere.
+                Some(Hit::Command(i)) => {
+                    if let Some(item) = self.row(Group::Commands, i) {
+                        let text = item.name.clone();
+                        self.note = match copy_to_clipboard(&text) {
+                            Ok(()) => format!("Copied {text}"),
+                            Err(e) => e,
+                        };
+                    }
+                }
+                Some(Hit::Setting(i)) => {
+                    if let Some(id) = self
+                        .row(Group::Settings, i)
+                        .and_then(crate::catalog::setting_id)
+                        .map(str::to_string)
+                    {
+                        self.note = match copy_to_clipboard(&id) {
+                            Ok(()) => format!("Copied {id}: nirusettings --get {id}"),
+                            Err(e) => e,
+                        };
+                    }
+                }
                 _ => {}
             },
             0xff0d | 0xff8d if shift && matches!(focused, Some(Hit::File(_))) => {
@@ -2814,7 +3396,10 @@ impl Panel {
                 }
             }
             0xff1b => {
-                if self.confirm.take().is_some() || self.confirm_key.take().is_some() {
+                if self.confirm.take().is_some()
+                    || self.confirm_key.take().is_some()
+                    || self.confirm_cmd.take().is_some()
+                {
                 } else if !self.query.is_empty() {
                     self.query.clear();
                     self.refilter();
@@ -2905,16 +3490,16 @@ impl Panel {
                     }
                     Msg::Computers(list) => {
                         if let Ok(l) = &list {
-                            self.computer_rows_found.items = Some(search::computer_items(l));
+                            if let Some(s) = self.found.get_mut(&Group::Computers) {
+                                s.set(search::computer_items(l));
+                            }
                         }
                         self.computers = Some(list);
                         self.filter_results();
                     }
                     Msg::Rows(g, rows) => {
-                        match g {
-                            Group::Keys => self.keys.items = Some(rows),
-                            Group::Settings => self.settings.items = Some(rows),
-                            _ => self.manual.items = Some(rows),
+                        if let Some(s) = self.found.get_mut(&g) {
+                            s.set(rows);
                         }
                         self.filter_results();
                         if self.debug && !self.query.trim().is_empty() {
@@ -2926,6 +3511,9 @@ impl Panel {
                         }
                     }
                     Msg::Clips(c) => self.clips = Some(c),
+                    Msg::Preview(key, lines) => {
+                        self.previews.insert(key, lines);
+                    }
                     Msg::Notices(n) => self.notices = Some(n),
                     Msg::Icon(key, p) => {
                         self.pending.remove(&key);
@@ -3050,10 +3638,7 @@ impl Panel {
                 revents: 0,
             };
             // While a search is out, look for its answer often.
-            let waiting = self.files.rx.is_some()
-                || [&self.keys, &self.settings, &self.manual]
-                    .iter()
-                    .any(|s| s.loading());
+            let waiting = self.files.rx.is_some() || self.found.values().any(|s| s.loading());
             let wait = if waiting { 15 } else { 250 };
             // SAFETY: one valid pollfd.
             unsafe { libc::poll(&mut pfd, 1, wait) };
@@ -3061,9 +3646,112 @@ impl Panel {
     }
 }
 
+/// What a preview reads on a worker.
+enum Preview {
+    /// A NIRUSETTINGS setting's value (`nirusettings --get ID`).
+    Setting(String),
+    /// A file's size and date, and the start of a text file.
+    File(String),
+}
+
+impl Preview {
+    fn read(self) -> Vec<String> {
+        match self {
+            Preview::Setting(id) => {
+                match data::bounded(&["nirusettings", "--get", &id], Duration::from_millis(1500)) {
+                    Some(v) => setting_value_lines(&v),
+                    None => vec!["The value could not be read".into()],
+                }
+            }
+            Preview::File(path) => file_preview(std::path::Path::new(&path), data::now()),
+        }
+    }
+}
+
+/// `nirusettings --get` output as a preview line.
+fn setting_value_lines(out: &str) -> Vec<String> {
+    let lines: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
+    match lines.len() {
+        0 => vec!["Now: not set".into()],
+        1 => vec![format!("Now: {}", lines[0].trim())],
+        n => vec![format!("Now: {n} entries")],
+    }
+}
+
+/// A file's size, age and its first lines (text files only, at most
+/// 4 KiB read); a folder's number of entries.
+fn file_preview(path: &std::path::Path, now: i64) -> Vec<String> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return vec!["It is gone".into()];
+    };
+    let age = meta
+        .modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| now - d.as_secs() as i64)
+        .map(|s| match s {
+            s if s < 3600 => format!("changed {} min ago", (s / 60).max(1)),
+            s if s < 86_400 => format!("changed {} h ago", s / 3600),
+            s => format!("changed {} days ago", s / 86_400),
+        })
+        .unwrap_or_default();
+    if meta.is_dir() {
+        let n = std::fs::read_dir(path).map(|d| d.count()).unwrap_or(0);
+        return vec![format!("Folder · {n} items · {age}")];
+    }
+    let size = match meta.len() {
+        n if n < 1024 => format!("{n} B"),
+        n if n < 1024 * 1024 => format!("{:.1} KB", n as f64 / 1024.0),
+        n => format!("{:.1} MB", n as f64 / 1048576.0),
+    };
+    let mut out = vec![format!("{size} · {age}")];
+    let mut head = vec![0u8; 4096];
+    let read = std::fs::File::open(path)
+        .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+        .unwrap_or(0);
+    head.truncate(read);
+    if !head.is_empty() && !head.contains(&0) {
+        let text = String::from_utf8_lossy(&head);
+        let first: Vec<String> = text
+            .lines()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|l| !l.is_empty())
+            .take(2)
+            .collect();
+        if !first.is_empty() {
+            out.push(first.join(" ⏎ "));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn previews_read_values_and_files() {
+        assert_eq!(setting_value_lines("10\n"), ["Now: 10"]);
+        assert_eq!(setting_value_lines(""), ["Now: not set"]);
+        assert_eq!(
+            setting_value_lines("{ a = 1 }\n{ a = 2 }\n"),
+            ["Now: 2 entries"]
+        );
+        let dir = std::env::temp_dir().join(format!("np-preview-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "first line\n\n  second   line\nthird\n").unwrap();
+        let now = data::now() + 7200;
+        let lines = file_preview(&file, now);
+        assert_eq!(lines[0], "34 B · changed 2 h ago");
+        assert_eq!(lines[1], "first line ⏎ second line");
+        std::fs::write(dir.join("bin"), [0u8, 1, 2]).unwrap();
+        assert_eq!(file_preview(&dir.join("bin"), now).len(), 1);
+        assert!(file_preview(&dir, now)[0].starts_with("Folder · 2 items"));
+        assert_eq!(file_preview(&dir.join("missing"), now), ["It is gone"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn iso_weeks_match_the_calendar() {

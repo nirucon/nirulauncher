@@ -15,6 +15,14 @@
 #    closes.
 # 7. The clipboard card shows NIRUCLIPBOARD's history; a click copies an
 #    entry back.
+# 8. The search finds a NIRUSETTINGS setting (from its schema files) as the
+#    Top hit, reads its value for the preview, and Enter opens
+#    `nirusettings --show ID`; `--find` gives the same best answer.
+# 9. It finds a `nirux` command of the manual's command reference: Enter
+#    asks once, then runs it in the terminal; a clipboard entry; an open
+#    window (Enter switches to it).
+# 10. From a key press to the frame with its results takes at most
+#    PANEL_KEY_BUDGET_MS (30) in the median.
 #
 # Usage: panel.sh BIN
 # Its own process group: whatever it starts ends with it (tests/pgroup.sh).
@@ -36,6 +44,7 @@ trap cleanup EXIT INT TERM
 fail() { echo "FAIL $*"; [ ! -f "$T/err" ] || tail -c 3000 "$T/err"; exit 1; }
 
 mkdir -p "$T/bin" "$T/bin-plain" "$T/home/.config/nirulauncher" "$T/data/applications" \
+  "$T/data/nirusettings/schema" "$T/manual" \
   "$T/sysdata" "$T/state/niru" "$T/cache" "$T/run" "$T/home/Documents"
 : > "$T/home/Documents/zebra-report.txt"
 cat > "$T/state/niru/clipboard.json" <<'JSON'
@@ -65,6 +74,30 @@ log_stub xdg-open ''
 log_stub nirulauncher ''
 log_stub niruclipboard ''
 log_stub xclip 'cat >> "'"$T"'/clipboard"; printf "\n" >> "'"$T"'/clipboard"'
+log_stub nirusettings 'case "$1" in --get) echo true;; esac'
+cat > "$T/data/nirusettings/schema/nirulock.toml" <<'TOML'
+format = 1
+component = "nirulock"
+name = "NIRULOCK"
+file = "niruui/lock.toml"
+[[setting]]
+key = "battery_saver"
+type = "bool"
+default = false
+section = "Lock screen"
+group = "Look"
+label = "Battery saver"
+help = "A simpler lock screen while on battery."
+TOML
+cat > "$T/manual/16-commands.md" <<'MD'
+# Command reference
+## nirux
+### Install and update
+| Command | What it does |
+|---|---|
+| `nirux rollback` | Switch back to the previous program generation |
+| `nirux fleet update HOST...` | Update other machines over SSH |
+MD
 cp "$T/bin/niructl" "$T/bin-plain/niructl"
 cp "$T/bin/fake-term" "$T/bin-plain/fake-term"
 
@@ -105,7 +138,7 @@ while [ ! -S /tmp/.X11-unix/X${XVFB_DISPLAY:-91} ]; do
 done
 export DISPLAY=":${XVFB_DISPLAY:-91}" HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/data" \
   XDG_DATA_DIRS="$T/sysdata" XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" \
-  XDG_RUNTIME_DIR="$T/run" NIRU_UI_SCALE=1 NIRUPANEL_DEBUG=hits
+  XDG_RUNTIME_DIR="$T/run" NIRU_UI_SCALE=1 NIRUPANEL_DEBUG=hits NIRUX_MANUAL_DIR="$T/manual"
 FULL_PATH="$T/bin:/usr/bin:/bin"
 
 now_ms() { echo $(($(date +%s%N) / 1000000)); }
@@ -132,6 +165,8 @@ centre() {
     awk -F, '{ printf "%d %d\n", $1 + $3 / 2, $2 + $4 / 2 }'
 }
 open_panel() {
+  # Keep each session's key timings (step 10).
+  [ ! -f "$T/err" ] || grep -o 'key to frame [0-9]* us' "$T/err" | awk '{print $4}' >> "$T/keytimes" || :
   : > "$T/err"
   start=$(now_ms)
   PATH="$1" "$BIN" --panel 2>"$T/err" &
@@ -260,6 +295,74 @@ click 1 'Clip(0)'
 closed "a clipboard entry"
 grep -qx 'copy 31' "$T/niruclipboard.log" || fail "the entry was not copied back"
 echo "PASS the clipboard card copies an entry back"
+
+# 8: a NIRUSETTINGS setting is the Top hit; its value is read for the
+# preview; Enter opens NIRUSETTINGS at it; --find agrees.
+open_panel "$FULL_PATH"
+xdotool key b a t t e r y space s a v e r
+wait_frame 'focus Some\(Top\)'
+wait_log nirusettings.log '--get nirulock:battery_saver'
+grep 'key to frame' "$T/err" | tail -1 | grep -q 'top Some("Battery saver")' ||
+  fail "the Top hit is not the setting: $(grep 'key to frame' "$T/err" | tail -1)"
+FOUND=$(PATH="$FULL_PATH" "$BIN" --find 'battery saver' --limit 1 | cut -f2)
+[ "$FOUND" = "Battery saver" ] || fail "--find gives '$FOUND'"
+xdotool key Return
+closed "Enter on a setting of NIRUSETTINGS"
+grep -qx -- '--show nirulock:battery_saver' "$T/nirusettings.log" ||
+  fail "NIRUSETTINGS did not open at the setting: $(cat "$T/nirusettings.log")"
+echo "PASS a NIRUSETTINGS setting is the Top hit with its value, as --find says; Enter opens it"
+
+# 9: a command asks once, then runs in the terminal.
+: > "$T/fake-term.log"
+open_panel "$FULL_PATH"
+xdotool key r o l l b a c k
+wait_frame 'Command\(0\)'
+xdotool key Return
+sleep 0.3
+kill -0 "$PANEL" 2>/dev/null || fail "a command ran without asking"
+[ -s "$T/fake-term.log" ] && fail "a command ran without asking"
+xdotool key Return
+closed "confirmed command"
+grep -q 'nirux rollback' "$T/fake-term.log" || fail "the command did not run: $(cat "$T/fake-term.log")"
+echo "PASS a command of the manual asks once, then runs in the terminal"
+
+open_panel "$FULL_PATH"
+xdotool key o l d e r
+wait_frame 'Found\(1\)'
+xdotool key Return
+closed "a clipboard entry found"
+grep -qx 'copy 30' "$T/niruclipboard.log" || fail "the found entry was not copied back"
+echo "PASS the search finds a clipboard entry and Enter copies it back"
+
+if command -v xlogo >/dev/null 2>&1 && command -v xprop >/dev/null 2>&1; then
+  xlogo -geometry 100x100+0+0 >/dev/null 2>&1 &
+  LOGO=$!
+  i=0
+  until LOGO_WIN=$(xdotool search --class xlogo 2>/dev/null | head -1) && [ -n "$LOGO_WIN" ]; do
+    i=$((i + 1)); [ "$i" -gt 100 ] && fail "xlogo did not start"
+    sleep 0.05
+  done
+  # No window manager here: name the window as one would.
+  xprop -root -f _NET_CLIENT_LIST 32c -set _NET_CLIENT_LIST "$LOGO_WIN"
+  open_panel "$FULL_PATH"
+  xdotool key x l o g o
+  wait_frame 'Window\(0\)'
+  xdotool key Return
+  closed "Enter on a window"
+  kill "$LOGO" 2>/dev/null || :
+  xprop -root -remove _NET_CLIENT_LIST
+  echo "PASS the search finds an open window and Enter switches to it"
+fi
+
+# 10: key press to frame, in the median of every key typed above.
+grep -o 'key to frame [0-9]* us' "$T/err" | awk '{print $4}' >> "$T/keytimes" || :
+BUDGET_KEY=${PANEL_KEY_BUDGET_MS:-30}
+N=$(wc -l < "$T/keytimes")
+[ "$N" -ge 20 ] || fail "only $N key timings"
+MEDIAN=$(sort -n "$T/keytimes" | awk '{ v[NR] = $1 } END { print int(v[int((NR + 1) / 2)] / 1000) }')
+WORST=$(sort -n "$T/keytimes" | tail -1)
+[ "$MEDIAN" -le "$BUDGET_KEY" ] || fail "key to frame ${MEDIAN} ms in the median (budget ${BUDGET_KEY} ms)"
+echo "PASS key to frame ${MEDIAN} ms in the median of $N keys (slowest $((WORST / 1000)) ms)"
 
 # 5: the modules left out, or no Tailscale: nothing runs for them.
 : > "$T/tailscale.log"

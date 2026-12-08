@@ -1,23 +1,40 @@
 //! The panel's search: one field finds apps (the tiles at the top) and,
-//! in groups below them, key bindings, settings and actions, computers,
-//! manual topics and files. Every group reuses the launcher's own rows and
-//! ranking: the settings and actions are the Actions view's static rows,
-//! the key bindings `niructl keys --json`, the manual the Manual view's
-//! rows and the files the Files view's search (`modes::files`). Nothing is
-//! read until the first letter is typed; each source is read once, on a
-//! worker, and kept while the panel is open.
+//! in groups below them, windows, key bindings, settings and actions,
+//! commands, computers, the clipboard, notifications, manual topics and
+//! files. Every group reuses the launcher's own rows (`catalog`) and the
+//! suite's one ranking (`nirukit::search`): the settings are every
+//! NIRUSETTINGS setting plus the Actions view's static rows, the key
+//! bindings `niructl keys --json`, the commands the manual's command
+//! reference, the manual the Manual view's rows and the files the Files
+//! view's search (`modes::files`). Each source is read once, on a worker,
+//! right after the first frame, and kept while the panel is open.
 use crate::tailscale::Device;
 use crate::*;
 
 /// The groups the search can show, in the order they are drawn.
-pub(crate) const SEARCH: [&str; 6] = ["apps", "keys", "settings", "computers", "manual", "files"];
+pub(crate) const SEARCH: [&str; 10] = [
+    "apps",
+    "windows",
+    "keys",
+    "settings",
+    "commands",
+    "computers",
+    "clipboard",
+    "notifications",
+    "manual",
+    "files",
+];
 
 /// A result group below the apps (the files have a column of their own).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Group {
+    Windows,
     Settings,
     Keys,
+    Commands,
     Computers,
+    Clips,
+    Notices,
     Manual,
 }
 
@@ -25,29 +42,77 @@ impl Group {
     /// The groups, in the order they are drawn.
     /// Key bindings first: what a binding does is the words people type
     /// ("close window"), and Enter runs it as it did before.
-    pub(crate) const NEAR: [Group; 4] = [
+    /// Open windows come first: what is already open is the quickest
+    /// answer.
+    pub(crate) const NEAR: [Group; 8] = [
+        Group::Windows,
         Group::Keys,
         Group::Settings,
+        Group::Commands,
         Group::Computers,
+        Group::Clips,
+        Group::Notices,
         Group::Manual,
     ];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
+            Group::Windows => "windows",
             Group::Settings => "settings",
             Group::Keys => "keys",
+            Group::Commands => "commands",
             Group::Computers => "computers",
+            Group::Clips => "clipboard",
+            Group::Notices => "notifications",
             Group::Manual => "manual",
         }
     }
 
     pub(crate) fn title(self) -> &'static str {
         match self {
+            Group::Windows => "WINDOWS",
             Group::Settings => "SETTINGS AND ACTIONS",
             Group::Keys => "KEY BINDINGS",
+            Group::Commands => "COMMANDS",
             Group::Computers => "COMPUTERS",
+            Group::Clips => "CLIPBOARD",
+            Group::Notices => "NOTIFICATIONS",
             Group::Manual => "MANUAL",
         }
+    }
+
+    /// The kind of a row of this group in the one order across kinds.
+    pub(crate) fn kind(self, item: &Item) -> nirukit::search::Kind {
+        use nirukit::search::Kind;
+        match self {
+            Group::Windows => Kind::Window,
+            Group::Settings => match crate::catalog::kind_of(item) {
+                Kind::Setting => Kind::Setting,
+                _ => Kind::Action,
+            },
+            Group::Keys => Kind::Key,
+            Group::Commands => Kind::Command,
+            Group::Computers => Kind::Computer,
+            Group::Clips => Kind::Clip,
+            Group::Notices => Kind::Notification,
+            Group::Manual => Kind::Manual,
+        }
+    }
+
+    /// The group whose rows are of `kind`.
+    pub(crate) fn of(kind: nirukit::search::Kind) -> Option<Group> {
+        use nirukit::search::Kind;
+        Some(match kind {
+            Kind::Window => Group::Windows,
+            Kind::Setting | Kind::Action => Group::Settings,
+            Kind::Key => Group::Keys,
+            Kind::Command => Group::Commands,
+            Kind::Computer => Group::Computers,
+            Kind::Clip => Group::Clips,
+            Kind::Notification => Group::Notices,
+            Kind::Manual => Group::Manual,
+            Kind::App | Kind::File => return None,
+        })
     }
 
     /// The most rows one search keeps.
@@ -61,9 +126,13 @@ impl Group {
     /// The launcher mode whose ranking the group uses.
     pub(crate) fn mode(self) -> &'static str {
         match self {
+            Group::Windows => "windows",
             Group::Settings => "actions",
             Group::Keys => "keys",
+            Group::Commands => "commands",
             Group::Computers => "tailscale",
+            Group::Clips => "clipboard",
+            Group::Notices => "notifications",
             Group::Manual => "manual",
         }
     }
@@ -74,6 +143,8 @@ impl Group {
 #[derive(Default)]
 pub(crate) struct Source {
     pub(crate) items: Option<Vec<Item>>,
+    /// The rows with their search fields built once (`nirukit::search`).
+    pub(crate) index: Option<nirukit::search::Index>,
     asked: bool,
     /// The rows found, best first.
     pub(crate) shown: Vec<usize>,
@@ -83,6 +154,25 @@ impl Source {
     /// True the first time: the caller starts the worker that reads it.
     pub(crate) fn ask(&mut self) -> bool {
         self.items.is_none() && !std::mem::replace(&mut self.asked, true)
+    }
+
+    /// Take the rows a worker read.
+    pub(crate) fn set(&mut self, items: Vec<Item>) {
+        self.index = Some(nirukit::search::Index::new(&items));
+        self.items = Some(items);
+    }
+
+    /// This group's matches in the one order across kinds (for the Top hit).
+    pub(crate) fn scored(
+        &self,
+        group: Group,
+        query: &nirukit::search::Query,
+        usage: &usage::Usage,
+    ) -> Vec<nirukit::search::Scored> {
+        match (&self.items, &self.index) {
+            (Some(items), Some(index)) => index.scored_by(|i| group.kind(&items[i]), query, usage),
+            _ => Vec::new(),
+        }
     }
 
     /// Whether the rows are still being read.
@@ -128,6 +218,14 @@ pub(crate) fn runnable(target: &Target) -> bool {
 /// is asked), the ones the panel can run, once each.
 pub(crate) fn settings_items(cfg: &Config) -> Vec<Item> {
     keep_runnable(crate::modes::actions::action_static_items(cfg))
+}
+
+/// The settings group: every NIRUSETTINGS setting, then the settings and
+/// actions of the Actions view.
+pub(crate) fn settings_and_actions(cfg: &Config) -> Vec<Item> {
+    let mut items = crate::catalog::setting_items();
+    items.extend(settings_items(cfg));
+    items
 }
 
 fn keep_runnable(items: Vec<Item>) -> Vec<Item> {
