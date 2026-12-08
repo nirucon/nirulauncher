@@ -15,6 +15,7 @@ pub(crate) fn test_env_lock() -> std::sync::MutexGuard<'static, ()> {
 mod app;
 mod best;
 mod calc;
+mod catalog;
 mod compose;
 mod config;
 mod desktop;
@@ -149,6 +150,7 @@ fn main() {
             }
             Err(e) => Err(e),
         },
+        "--find" => catalog::find_main(&args[1..]),
         "--list" => {
             let apps = desktop::discover();
             for app in apps {

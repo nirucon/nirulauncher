@@ -206,6 +206,10 @@ pub(crate) fn ranked_for_mode(
             recent: 0..0,
         };
     }
+    if mode == "actions" && !query.trim().is_empty() {
+        // The unified view: the one order across kinds (`catalog`).
+        return crate::catalog::ranked_unified(items, query, usage);
+    }
     if mode == "system-actions" && query.trim().is_empty() {
         let mut order: Vec<usize> = (0..items.len()).collect();
         order.sort_by_key(|index| {

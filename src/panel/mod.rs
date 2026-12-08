@@ -17,6 +17,7 @@ mod icons;
 mod search;
 mod wrap;
 
+pub(crate) use data::Notice;
 pub(crate) use search::SEARCH;
 
 use crate::config::Config;
@@ -273,6 +274,35 @@ struct Panel {
     last_tick: Instant,
     last_media: Instant,
     closed: bool,
+}
+
+/// The panel's settings and actions (for `--find`).
+pub(crate) fn settings_rows(cfg: &Config) -> Vec<Item> {
+    search::settings_items(cfg)
+}
+
+/// The key bindings in effect (for `--find`).
+pub(crate) fn key_rows() -> Vec<Item> {
+    search::key_items()
+}
+
+/// The manual's chapters and headings (for `--find`).
+pub(crate) fn manual_rows() -> Vec<Item> {
+    search::manual_items()
+}
+
+/// The tailnet's computers (for `--find`).
+pub(crate) fn computer_rows() -> Vec<Item> {
+    data::computers()
+        .map(|list| search::computer_items(&list))
+        .unwrap_or_default()
+}
+
+/// NIRUNOTIFY's history (for `--find`).
+pub(crate) fn notice_rows() -> Vec<Item> {
+    data::notifications()
+        .map(|n| crate::catalog::notice_items(&n.list))
+        .unwrap_or_default()
 }
 
 /// `nirulauncher --panel`: open it, or close the one that is open.

@@ -109,10 +109,14 @@ pub(crate) fn view_catalog(
             items.extend(switch_items(c, root, false));
             items.extend(window_items(c, root));
             items.extend(app_items(desktop::discover()));
+            // Every NIRUSETTINGS setting (its schema files, a few ms).
+            items.extend(crate::catalog::setting_items());
             job(
                 Box::new(|| {
                     let mut items = action_provider_items();
                     items.extend(saved_action_rows());
+                    // The commands of the manual's command reference.
+                    items.extend(crate::catalog::command_items());
                     items
                 }),
                 items,
