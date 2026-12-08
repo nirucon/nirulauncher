@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (b-tidy)
+
+Version 0.26.1.
+
+- Tests: `tests/golden.sh` presses F1 through XTest (`tests/presskey.py`),
+  like the other tests, so the help images are of the help layer on
+  Ubuntu's older xdotool too (it sends `key F1` as Alt+F1). The 48 golden
+  images on othala are unchanged.
+
 ## 0.26.0 (2026-12-07)
 
 Version 0.26.0. Needs NIRUKIT 0.6.0 (`nirukit::keys`); the branch builds

@@ -9,6 +9,10 @@
 # Usage: golden.sh BINARY OUT_DIR [DISPLAY_NUMBER]
 set -eu
 BIN=$(CDPATH='' cd -- "$(dirname "$1")" && pwd)/$(basename "$1")
+HERE=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+# Function keys through XTest: older xdotool sends `key F1` as Alt+F1
+# (tests/presskey.py).
+presskey() { python3 -I "$HERE/presskey.py" "$@"; }
 OUT=$2
 N=${3:-${XVFB_DISPLAY:-90}}
 D=":$N"
@@ -56,7 +60,7 @@ win() {
   done
 }
 # view NAME KEYS... -- ARGS: open, type KEYS (xdotool key names, or
-# "type:TEXT"), take NAME.png, close.
+# "type:TEXT"; function keys go through presskey), take NAME.png, close.
 view() {
   name=$1; shift
   keys=""
@@ -69,6 +73,7 @@ view() {
   for k in $keys; do
     case $k in
       type:*) xdotool type --delay 5 "$(echo "${k#type:}" | tr '_' ' ')" ;;
+      F[0-9]|F[0-9][0-9]) presskey "$k" ;;
       *) xdotool key "$k" ;;
     esac
   done
