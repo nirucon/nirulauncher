@@ -26,8 +26,15 @@ second, competing settings implementation.
   what plays in NIRUAMP, the clipboard history, recent notifications, your
   Tailscale computers (ssh, files, copy the address), quick switches (do not
   disturb, night light, Wi-Fi, Bluetooth) and power. One search finds apps,
-  key bindings, settings and actions, computers, manual topics and files at
-  once, in groups. Choose and order the modules in `[panel]`.
+  open windows, every NIRUSETTINGS setting, settings and actions, `nirux`
+  and `niructl` commands, key bindings, computers, clipboard entries,
+  notifications, manual topics and files at once, in groups, with the best
+  answer first as the **Top hit** and a preview of the focused result (a
+  setting's value and help, the start of a text file). Choose and order the
+  modules in `[panel]`.
+- One search engine for the suite: NIRULAUNCHER, NIRUPANEL and NIRUSETTINGS
+  match and rank with `nirukit::search`, so the same words give the same
+  best answer. `--find QUERY` prints that answer without a window.
 - Application search with multi-word, keyword, diacritic-insensitive and
   conservative fuzzy matching, favourites, pins and launch-history ranking.
 - Window switcher and workspace-grouped overview.
@@ -167,7 +174,9 @@ Each view can be opened directly:
 
 Non-interactive helpers: `--list`, `--list-actions`, `--list-search`,
 `--wifi-status`, `--wifi-scan`, `--wired-status`, `--list-files QUERY`,
-`--check-config` and `--version`.
+`--find QUERY [--json] [--kinds app,setting,...] [--limit N] [--bench]`
+(the merged search across kinds, the order NIRUPANEL's Top hit and the
+unified view use), `--check-config` and `--version`.
 
 ### In scripts: `--dmenu` (dmenu and rofi -dmenu)
 

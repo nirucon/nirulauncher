@@ -114,14 +114,19 @@ terminal = ["kitty"]
 # `computers` your Tailscale computers (only when `tailscale` is installed);
 # `keys` lets the search find NIRUWM's key bindings. A list without a module
 # leaves it out. `search` is what the search field finds, shown in groups
-# where the cards and computers are: apps, keys, settings (the launcher's
-# settings and actions), computers, manual (topics of the NIRUX manual) and
-# files (the [files] search, from two letters on); [] finds apps only.
+# where the cards and computers are: apps, windows (open windows), keys,
+# settings (every NIRUSETTINGS setting and the launcher's settings and
+# actions), commands (the `nirux` and `niructl` commands of the manual),
+# computers, clipboard (NIRUCLIPBOARD's history), notifications
+# (NIRUNOTIFY's history), manual (topics of the NIRUX manual) and files (the
+# [files] search, from two letters on); [] finds apps only. A list you wrote
+# keeps exactly its groups.
 # [panel]
 # modules = ["apps", "today", "system", "updates", "media", "clipboard",
 #            "notifications", "computers", "toggles", "power", "keys"]
 # app_rows = 2
-# search = ["apps", "keys", "settings", "computers", "manual", "files"]
+# search = ["apps", "windows", "keys", "settings", "commands", "computers",
+#           "clipboard", "notifications", "manual", "files"]
 #
 # The computers module. Without `hosts` it shows this computer and the
 # peers of the same Tailscale user (online first); `hosts` picks names and

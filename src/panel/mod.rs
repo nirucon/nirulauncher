@@ -2,9 +2,12 @@
 //! `nirulauncher --panel`). A retro logo, a search field over the apps with
 //! their icons, and modules: today, the system, updates, what plays, the
 //! clipboard, notifications, quick switches, power and the computers in the
-//! tailnet. Typing searches everything at once (`search.rs`): the apps, and
-//! in groups below them settings and actions, key bindings, computers, the
-//! manual and files. Which modules show, and in which order, is
+//! tailnet. Typing searches everything at once (`search.rs`): the Top hit
+//! (the best answer of all, in the one order across kinds of
+//! `nirukit::search`), the apps, and in groups below them windows, key
+//! bindings, settings and actions, commands, computers, the clipboard,
+//! notifications, the manual and files, with a preview of the focused
+//! result. Which modules show, and in which order, is
 //! `[panel] modules` in `~/.config/nirulauncher/config.toml`; what the
 //! search finds is `[panel] search`.
 //!

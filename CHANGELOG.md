@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.27.0 (unreleased)
+
+Needs NIRUKIT 0.7.0 (`nirukit::search`); `Cargo.toml` follows NIRUKIT's
+`p8a-search` branch until 0.7.0 is tagged. Works best with the
+NIRUSETTINGS that has `--show ID` and the NIRUNOTIFY that has `--center`
+(NIRUX phase 8a). No key binding changes.
+
+### Added
+
+- **NIRUPANEL is the complete search.** Besides apps, key bindings, the
+  launcher's settings and actions, computers, the manual and files, the
+  search field now finds open windows (Enter switches to one), every
+  NIRUSETTINGS setting and list, read from its schema files (Enter opens
+  `nirusettings --show ID` at that setting; Ctrl+C copies the id), the
+  `nirux` and `niructl` commands of the manual's command reference (one
+  without arguments asks once, then runs in a terminal that stays open;
+  one with arguments is copied), clipboard entries (Enter copies one back)
+  and notifications (Enter opens NIRUNOTIFY's notification centre, as does
+  a click on the notifications card).
+- **Top hit**: the best answer of every group, drawn first under the field
+  and taken by Enter, in the one order across kinds the unified view and
+  `--find` use.
+- **Preview**: three lines under the results about the focused (or pointed
+  at) result: what it is, a setting's current value (`nirusettings --get`,
+  read once on a worker) and help, a file's size, age and first lines (text
+  files, at most 4 KiB read), a window's program, a computer's address and
+  system, a manual topic's text, a notification's body. The footer names
+  what Enter and the other keys do on it.
+- **Faster first results**: every search group is read on workers right
+  after the first frame, not on the first letter, and ranked from search
+  fields built once. `NIRUPANEL_DEBUG=1` prints the time from a key press to
+  its frame (about 7 ms on othala with the real catalogue; the panel test
+  fails above 30 ms in the median).
+- **`nirulauncher --find QUERY`**: the merged search without a window,
+  `--json`, `--kinds`, `--limit`, `--bench` (rows read and ranking time).
+- The unified view (Super+Shift+P, `--actions`) also lists every
+  NIRUSETTINGS setting and the manual's commands, and orders its rows while
+  searching in the same one order across kinds (an app before a setting
+  with an equally good match).
+- `[panel] search` knows `windows`, `commands`, `clipboard` and
+  `notifications`, all on by default. A list you wrote keeps exactly its
+  groups.
+
+### Changed
+
+- Matching, ranking, launch frecency and highlighting moved to
+  `nirukit::search`, shared with NIRUSETTINGS. The order of every view is
+  unchanged (the ranking tests pass as before).
+
 ## 0.26.1 (2026-12-08)
 
 - **Fix: the suite's own apps are back in the launcher.** Since NIRUX app

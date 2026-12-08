@@ -247,7 +247,7 @@ fn main() {
     finish(result);
 }
 
-const USAGE: &str = "Usage: nirulauncher [--dmenu [OPTIONS]|--apps [--query TEXT [--launch-best]]|--panel|--hints|--overview|--note [--stdin]|--search [PHRASE]|--actions|--system-actions|--windows|--quick|--agent|--share|--share-pair|--emoji|--colors|--files|--manual|--clipboard|--microphone|--bluetooth|--bluetooth-pair|--tailscale|--displays|--power|--keys|--settings|--themes|--timing|--input|--bar|--screensaver|--demos|--wifi|--wired|--sound|--clip|--health|--wifi-status|--wifi-scan|--wired-status|--check-config|--list|--list-actions|--list-search|--list-files [QUERY]|--version]";
+const USAGE: &str = "Usage: nirulauncher [--dmenu [OPTIONS]|--apps [--query TEXT [--launch-best]]|--panel|--hints|--overview|--note [--stdin]|--search [PHRASE]|--actions|--system-actions|--windows|--quick|--agent|--share|--share-pair|--emoji|--colors|--files|--manual|--clipboard|--microphone|--bluetooth|--bluetooth-pair|--tailscale|--displays|--power|--keys|--settings|--themes|--timing|--input|--bar|--screensaver|--demos|--wifi|--wired|--sound|--clip|--health|--wifi-status|--wifi-scan|--wired-status|--check-config|--list|--list-actions|--list-search|--list-files [QUERY]|--find QUERY [--json] [--kinds K,...] [--limit N] [--bench]|--version]";
 
 /// `--query TEXT` (or `--query=TEXT`) and `--launch-best`, in any order.
 fn apps_query(args: &[String]) -> std::result::Result<(String, bool), String> {
