@@ -729,7 +729,8 @@ pub(crate) fn choices(key: &str, m: &Model) -> Vec<(Choice, String, String)> {
                 out.push((
                     Choice::Connect {
                         kind: "screen".into(),
-                        monitor: Some(n.to_string()),
+                        // NIRUREMOTE counts --monitor from 0; the label from 1.
+                        monitor: Some((n - 1).to_string()),
                     },
                     format!("Connect: my screen, monitor {n}"),
                     "Only this monitor".into(),
@@ -1570,6 +1571,17 @@ mod tests {
                 "Save as a connection…",
                 "Copy the address"
             ]
+        );
+        let first = choices("remote:peer:othala.tail.ts.net", &m)
+            .into_iter()
+            .find(|(_, n, _)| n == "Connect: my screen, monitor 1")
+            .map(|(c, _, _)| c);
+        assert_eq!(
+            first,
+            Some(Choice::Connect {
+                kind: "screen".into(),
+                monitor: Some("0".into())
+            })
         );
         assert_eq!(
             names("remote:peer:laptop.tail.ts.net"),

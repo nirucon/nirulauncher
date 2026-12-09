@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.29.0 (unreleased)
+## 0.29.0 (2026-12-09)
 
 Works with NIRUREMOTE 0.3 (`niruremote connections --json`, `peers
 [--refresh] --json`, `connect TARGET [--kind screen|desktop] [--monitor N|all]
