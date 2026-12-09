@@ -1315,9 +1315,7 @@ impl Ui {
             .or_else(|| peer.map(|p| p.host.clone()))
             .unwrap_or_default();
         // A saved connection connects by its id (its options and password).
-        let connect_to = conn
-            .map(|c| c.id.clone())
-            .unwrap_or_else(|| target.clone());
+        let connect_to = conn.map(|c| c.id.clone()).unwrap_or_else(|| target.clone());
         if target.is_empty() {
             self.error = "That machine is no longer listed".into();
             self.draw()?;
