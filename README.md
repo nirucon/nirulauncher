@@ -167,7 +167,7 @@ Each view can be opened directly:
 | `--bar` | The bar's modules and settings: Enter turns a module on or off, Alt+Up/Down moves it, and the rows below switch position, icons, window title, date, time, tray and panels. Changes go through `nirubar --modules` and `--set` into `~/.config/niruwm/config.toml` (comments kept), and the bar reloads at once |
 | `--screensaver` | The screensaver's scenes: the chosen one first with a Preview row, then the others (Enter chooses one). Rows below choose which scenes shuffle may pick and step through the clock layout, clock panel, track line, seconds per photo and reduced motion. Changes go through `niruscreensaver --set` and `--shuffle` into `~/.config/niruui/screensaver.toml` (comments kept) |
 | `--demos` | The NIRUDEMO demos read from `nirudemo --list` (title, length as m:ss, description); Enter plays the chosen one with `nirudemo NUMBER`. Without NIRUDEMO the view says it is not installed (run `nirux update`) |
-| `--modes` | The desktop modes from `niructl mode list --json` (normal, focus, meeting, present, studio, game): the active one first, Enter turns a mode on, Enter on the active one or Normal ends it (`niructl mode clear`). A mode that takes minutes has a timer row (no timer, 25, 50, 90 min) that the next Enter on that mode uses. With an older NIRUWM the view says it has no mode list yet |
+| `--modes` | The desktop modes from `niructl mode list --json` (normal, focus, meeting, present, studio, game): the active one first, Enter turns a mode on, Enter on the active one or Normal ends it (`niructl mode clear`). A mode that takes minutes (focus, meeting, present, game) has a timer row (no timer, 25, 50, 90 min) that the next Enter on that mode uses. With an older NIRUWM the view says it has no mode list yet |
 | `--wifi`, `--wired`, `--bluetooth`, `--tailscale` | Network and devices |
 | `--sound`, `--microphone` | Outputs, inputs, streams, event sounds, microphone test |
 | `--clip` | NIRUCLIP capture profiles, overlays, camera check and preview, MP4/GIF export and sharing, recovery and status, inputs of a multichannel interface |
@@ -263,7 +263,10 @@ screen): its picture, the tag number and the first window titles. Number keys
 arrows, Tab, Home and End move, Enter or a click on a card goes there, and
 Escape or a click outside closes. Going there runs
 `niructl do goto MONITOR TAG [WINDOW]`, which also focuses the window that
-was focused on that tag. A tag without a picture yet shows a plain card;
+was focused on that tag. A workspace in the Scroll layout is drawn as its
+whole strip of columns: the picture sits where the screen is on the strip,
+and each column off screen is a framed placeholder with its window's class
+and title (NIRUWM 0.43 or newer). A tag without a picture yet shows a plain card;
 without any state from NIRUWM a short message says so. Nothing is composited
 or animated, and the pictures never leave the runtime directory.
 
@@ -569,6 +572,8 @@ sh tests/files.sh target/release/nirulauncher         # file search, every backe
 sh tests/dmenu.sh target/release/nirulauncher         # --dmenu end to end
 sh tests/keys.sh target/release/nirulauncher          # the suite's standard keys
 sh tests/golden.sh target/release/nirulauncher OUT    # golden images, four themes
+sh tests/overview.sh target/release/nirulauncher      # Super+E overview, Scroll strips
+sh tests/real-niruwm.sh target/release/nirulauncher ../niruwm/target/release  # Modes against a real NIRUWM
 cargo build --release --example first_frame
 sh tests/first-frame.sh target/release/nirulauncher target/release/examples/first_frame
 ```

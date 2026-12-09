@@ -369,6 +369,38 @@ mod tests {
         );
     }
 
+    /// `niructl mode list --json` of NIRUWM 0.43.0.
+    const REAL: &str = r#"[
+      {"active":true,"description":"No mode: notifications, power and the screen saver as set","icon":"󰌵","label":"Normal","name":"normal","takes_minutes":false},
+      {"active":false,"description":"Do Not Disturb, optionally for a time","icon":"󰒳","label":"Focus","name":"focus","takes_minutes":true},
+      {"active":false,"description":"Microphone and camera check, Do Not Disturb, private bar modules hidden, screen kept awake","icon":"󰕧","label":"Meeting","name":"meeting","takes_minutes":true},
+      {"active":false,"description":"Presenting: Do Not Disturb, private bar modules hidden, screen kept awake","icon":"󰵝","label":"Present","name":"present","takes_minutes":true},
+      {"active":false,"description":"Studio: no screen saver, lock or popups; compositor off; performance; PipeWire buffer. On by itself while a DAW is open","icon":"󰎈","label":"Studio","name":"studio","takes_minutes":false},
+      {"active":false,"description":"Performance power profile, Do Not Disturb, screen kept awake","icon":"󰺵","label":"Game","name":"game","takes_minutes":true}
+    ]"#;
+
+    #[test]
+    fn a_typed_mode_name_picks_the_mode_not_its_timer() {
+        let modes = parse_modes(REAL).unwrap();
+        assert_eq!(modes.len(), 6);
+        let items = items_from(&modes, &|_| 0);
+        assert_eq!(items[0].key, "modes:mode:normal");
+        let timers = items.iter().filter(|i| i.key.starts_with(TIMER)).count();
+        assert_eq!(timers, 4);
+        let usage = crate::usage::Usage::default();
+        for (typed, key) in [
+            ("Focus", "modes:mode:focus"),
+            ("meeting", "modes:mode:meeting"),
+            ("Present", "modes:mode:present"),
+            ("game", "modes:mode:game"),
+            ("Studio", "modes:mode:studio"),
+            ("focus timer", "modes:timer:focus"),
+        ] {
+            let order = crate::rank::filtered_for_mode(&items, typed, &usage, "modes");
+            assert_eq!(items[order[0]].key, key, "{typed}");
+        }
+    }
+
     #[test]
     fn minutes_cycle_and_bad_answers_say_so() {
         assert_eq!(next_minutes(0), 25);

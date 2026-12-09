@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.28.0 (unreleased, NIRUX phase 9)
+## 0.28.0 (2026-12-09)
 
 Works with the NIRUWM of NIRUX 0.15.0 (`niructl mode list --json`, `niructl
-mode set NAME [--minutes N]`, `niructl mode clear`) and with NIRULAYOUT. With
-an older NIRUWM the Modes view says the window manager has no mode list yet.
-No key binding changes.
+mode set NAME [--minutes N]`, `niructl mode clear`, the `scroll` strip of
+each workspace in the overview's `state.json`) and with NIRULAYOUT. With an
+older NIRUWM the Modes view says the window manager has no mode list yet and
+the overview draws every workspace as before. No key binding changes.
 
 ### Added
 
@@ -14,19 +15,47 @@ No key binding changes.
   present, studio, game) with its icon, label and description, the active
   one first under "Active now". Enter turns a mode on; Enter on the active
   one (or on Normal) ends it with `niructl mode clear`. A mode that takes
-  minutes (focus) has a timer row below: Enter steps it through no timer,
+  minutes (focus, meeting, present and game in NIRUWM 0.43) has a timer
+  row below: Enter steps it through no timer,
   25, 50 and 90 min, and the next time that mode is turned on here it gets
   `--minutes N`. The list is read when the view opens and again after each
   change; nothing polls. When niructl is missing or fails, one row says
   why.
 - **Layouts** in NIRU Actions starts NIRULAYOUT (`nirulayout`), which shows
   every window layout as a live picture of the current workspace.
+- **Scroll workspaces in the overview** (Super+E): a workspace in NIRUWM's
+  Scroll layout is drawn as its whole strip of columns scaled to the card.
+  The picture sits where the screen is on the strip, and every column off
+  screen (NIRUWM unmaps those, so the picture cannot show them) is a framed
+  placeholder with its window's class and, when there is room, its title.
+  A strip that fits on the screen, and every other layout, draws as before;
+  nothing extra is done for those cards.
+
+### Fixed
+
+- Typing a mode's name in the Modes view picks the mode, not its timer row.
+  NIRUWM puts an icon before every label and gives four modes a timer, so
+  "Meeting" and Enter stepped the meeting timer instead of turning the mode
+  on. Mode rows now come before timer rows; "focus timer" still finds the
+  timer.
 
 ### Tests
 
 - `tests/ui-smoke.sh` sets and clears a mode through a stand-in `niructl`.
 - `tests/golden.sh` has the Modes view in every theme, from a stand-in
   mode list.
+- `tests/overview.sh` has two Scroll workspaces in its hand-made state (a
+  thumbnail with three columns off screen, and one without a thumbnail) and
+  checks that their pictures and strips are drawn; unit tests cover the
+  strip geometry and a state with a broken or missing `scroll`.
+- New `tests/real-niruwm.sh BIN NIRUWM_RELEASE_DIR`: a real NIRUWM in a
+  private Xvfb with its own HOME, the buses off and stand-ins for the
+  programs a mode changes the machine with. It checks the shape of
+  `niructl mode list --json` and `niructl layouts --json`, turns every mode
+  on from the Modes view and sees it in `niructl subscribe`, ends one, sets
+  a timer, runs the older `niructl mode focus|presentation|stop` the Actions
+  rows use, and starts NIRULAYOUT from the Layouts row. Skipped without a
+  NIRUWM build (CI).
 
 ## 0.27.0 (2026-12-08)
 
