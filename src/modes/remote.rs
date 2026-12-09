@@ -691,7 +691,9 @@ pub(crate) fn default_connect(key: &str, m: &Model) -> Option<Vec<String>> {
         let c = m.connections.iter().find(|c| c.id == id)?;
         let monitor = c.option("monitor");
         let monitor = (!monitor.is_empty()).then_some(monitor.as_str());
-        return Some(connect_argv(&c.target, c.protocol(), c.kind(), monitor));
+        // By id: NIRUREMOTE applies the saved user, port, options and the
+        // password in the keyring; the flags say what this row shows.
+        return Some(connect_argv(&c.id, c.protocol(), c.kind(), monitor));
     }
     let host = key.strip_prefix(PEER)?;
     let p = m.peers.iter().find(|p| p.host == host)?;
@@ -1049,7 +1051,7 @@ impl Form {
             argv.extend(["--kind".into(), v[4].clone()]);
         }
         if self.asks(5) && !v[5].is_empty() {
-            argv.extend(["--user".into(), v[5].clone()]);
+            argv.extend(["--option".into(), format!("user={}", v[5])]);
         }
         if self.asks(6) && !v[6].is_empty() {
             argv.push("--password-stdin".into());
@@ -1312,6 +1314,10 @@ impl Ui {
             .map(|c| c.target.clone())
             .or_else(|| peer.map(|p| p.host.clone()))
             .unwrap_or_default();
+        // A saved connection connects by its id (its options and password).
+        let connect_to = conn
+            .map(|c| c.id.clone())
+            .unwrap_or_else(|| target.clone());
         if target.is_empty() {
             self.error = "That machine is no longer listed".into();
             self.draw()?;
@@ -1322,11 +1328,11 @@ impl Ui {
         }
         match choice {
             Choice::Connect { kind, monitor } => {
-                let argv = connect_argv(&target, "nirux", &kind, monitor.as_deref());
+                let argv = connect_argv(&connect_to, "nirux", &kind, monitor.as_deref());
                 self.remote_spawn(row, argv)
             }
             Choice::Protocol(p) => {
-                let argv = connect_argv(&target, &p, "", None);
+                let argv = connect_argv(&connect_to, &p, "", None);
                 self.remote_spawn(row, argv)
             }
             Choice::Copy => match copy_to_clipboard(&target) {
@@ -1541,11 +1547,11 @@ mod tests {
         assert!(argv("remote:peer:laptop.tail.ts.net").is_none());
         assert_eq!(
             argv("remote:saved:c2").unwrap(),
-            "niruremote connect othala.tail.ts.net --kind desktop"
+            "niruremote connect c2 --kind desktop"
         );
         assert_eq!(
             argv("remote:saved:c1").unwrap(),
-            "niruremote connect user@winhost --protocol rdp"
+            "niruremote connect c1 --protocol rdp"
         );
     }
 
@@ -1632,7 +1638,7 @@ mod tests {
         let argv = f.argv().join(" ");
         assert_eq!(
             argv,
-            "connections add --name Office --group Work --target winhost --protocol rdp --user anna --password-stdin"
+            "connections add --name Office --group Work --target winhost --protocol rdp --option user=anna --password-stdin"
         );
         assert!(!argv.contains("s3cret"));
         assert_eq!(f.password(), Some("s3cret pass"));

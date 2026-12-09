@@ -144,7 +144,7 @@ wait_log 'peers --json'
 sleep 0.2
 xdotool key Return
 closed
-logged 'connect mac.local --protocol vnc' || fail "Enter on Mac did not connect over VNC"
+logged 'connect c3 --protocol vnc' || fail "Enter on Mac did not connect over VNC"
 ok "Enter connects the first saved connection (VNC)"
 
 # 4. A filter, then Enter on a ready machine: its screen.
@@ -203,7 +203,7 @@ xdotool type --delay 20 'S3cret-pw'
 sleep 0.2
 shot remote-form-password
 xdotool key Return
-wait_log 'connections add --name Office --group Work --target winhost --protocol rdp --user anna --password-stdin'
+wait_log 'connections add --name Office --group Work --target winhost --protocol rdp --option user=anna --password-stdin'
 sleep 0.3
 [ "$(cat "$T/stdin" 2>/dev/null)" = 'S3cret-pw' ] || fail "the password did not arrive on standard input"
 if grep -rq 'S3cret' "$T/log" "$T/out" "$T/err" "$T/cache" "$T/state" "$T/config"; then
