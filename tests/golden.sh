@@ -1,7 +1,7 @@
 #!/bin/sh
 # Golden images of NIRULAUNCHER in a private Xvfb with a fake home, a fixed
 # font and four themes: the Apps view (empty and with a search), Settings,
-# Quick Settings, emoji, colors, the help layer, and `--dmenu` (a list, a
+# Quick Settings, emoji, colors, Modes, the help layer, and `--dmenu` (a list, a
 # search, multi-select, a password and its help). Compare two runs with
 # NIRUKIT's tools/golden-compare.py; a binary without `--dmenu` or the help
 # layer simply leaves those images out.
@@ -38,6 +38,20 @@ for name in niructl nirux niruclip nirushare tailscale wpctl xrandr nirunotify \
   bluetoothctl powerprofilesctl nmcli xinput nirubar niruscreensaver nirudemo; do
   printf '#!/bin/sh\nexit 0\n' > "$SB/bin/$name"; chmod +x "$SB/bin/$name"
 done
+# The Modes view reads NIRUWM's mode list (the phase 9 contract).
+cat > "$SB/bin/niructl" <<'EOF'
+#!/bin/sh
+[ "$*" = "mode list --json" ] || exit 0
+cat <<'JSON'
+[{"name":"normal","label":"Normal","icon":"N","description":"No mode","active":false,"takes_minutes":false},
+{"name":"focus","label":"Focus","icon":"F","description":"Do not disturb, with an optional timer","active":true,"takes_minutes":true},
+{"name":"meeting","label":"Meeting","icon":"M","description":"Microphone and camera check, do not disturb","active":false,"takes_minutes":false},
+{"name":"present","label":"Present","icon":"P","description":"Presenting","active":false,"takes_minutes":false},
+{"name":"studio","label":"Studio","icon":"S","description":"Studio mode, automatic while REAPER is open","active":false,"takes_minutes":false},
+{"name":"game","label":"Game","icon":"G","description":"Performance power profile and do not disturb","active":false,"takes_minutes":false}]
+JSON
+EOF
+chmod +x "$SB/bin/niructl"
 FONT=${GOLDEN_FONT:-/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf}
 printf 'font_path = "%s"\n' "$FONT" > "$XDG_CONFIG_HOME/nirulauncher/config.toml"
 Xvfb "$D" -screen 0 1920x1080x24 -nolisten tcp -noreset >"$SB/xvfb.log" 2>&1 &
@@ -94,6 +108,7 @@ for theme in niru-noir niru-forest-vigil niru-nord niru-carl-larsson; do
   view "quick-$theme" -- --quick
   view "emoji-$theme" type:heart -- --emoji
   view "colors-$theme" -- --colors
+  view "modes-$theme" -- --modes
   "$BIN" --dmenu --version >/dev/null 2>&1 || continue
   view "help-apps-$theme" F1 -- --apps
   STDIN="$SB/menu" view "dmenu-$theme" -- --dmenu -p Pick:

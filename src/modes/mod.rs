@@ -20,6 +20,7 @@ pub(crate) mod note;
 pub(crate) mod screensaver;
 pub(crate) mod settings;
 pub(crate) mod web;
+pub(crate) mod workmodes;
 
 /// Provider rows for a view, built in a worker thread.
 pub(crate) type ProviderJob = Box<dyn FnOnce() -> Vec<Item> + Send>;
@@ -60,6 +61,7 @@ pub(crate) fn pending_item(mode: &str) -> Item {
         "bar" => ("Bar", "Loading the bar…"),
         "screensaver" => ("Screensaver", "Loading the screensaver…"),
         "demos" => ("Demos", "Loading the demos…"),
+        "modes" => ("Modes", "Loading the modes…"),
         _ => ("", "Loading…"),
     };
     Item {
@@ -170,6 +172,7 @@ pub(crate) fn view_catalog(
         "bar" => job(Box::new(bar::bar_items), Vec::new()),
         "screensaver" => job(Box::new(screensaver::screensaver_items), Vec::new()),
         "demos" => job(Box::new(demos::demos_items), Vec::new()),
+        "modes" => job(Box::new(workmodes::modes_items), Vec::new()),
         "sound" => ready(sound_items(None, None, Some("Loading audio…"))),
         "health" => job(Box::new(health_provider_items), health_static_items()),
         _ => job(Box::new(saved_action_rows), app_items(desktop::discover())),

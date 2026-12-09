@@ -336,4 +336,59 @@ while kill -0 "$LAUNCHER" 2>/dev/null; do
   sleep 0.05
 done
 LAUNCHER=""
+# The Modes view: niructl mode list --json, then mode set / clear.
+cat > "$T/bin/niructl" <<'MODES'
+#!/bin/sh
+if [ "$*" = "mode list --json" ]; then
+  printf '%s\n' '[{"name":"normal","label":"Normal","icon":"","description":"No mode","active":false,"takes_minutes":false},{"name":"focus","label":"Focus","icon":"","description":"Do not disturb","active":true,"takes_minutes":true},{"name":"meeting","label":"Meeting","icon":"","description":"Mic check","active":false,"takes_minutes":false}]'
+  exit 0
+fi
+printf '%s\n' "$*" >> "$ARGS_FILE"
+MODES
+chmod +x "$T/bin/niructl"
+rm -f "$ARGS_FILE"
+"$BIN" --modes >"$T/out" 2>"$T/err" &
+LAUNCHER=$!
+i=0
+while ! xdotool search --name '^NIRULANCHER$' >/dev/null 2>&1; do
+  i=$((i + 1)); [ "$i" -gt 100 ] && { cat "$T/err"; echo 'FAIL modes view'; exit 1; }
+  sleep 0.05
+done
+sleep 0.3
+xdotool type --delay 20 'meeting'
+xdotool key Return
+i=0
+while [ ! -s "$ARGS_FILE" ]; do
+  i=$((i + 1)); [ "$i" -gt 100 ] && { echo 'FAIL mode was not set'; exit 1; }
+  sleep 0.05
+done
+grep -qxF 'mode set meeting' "$ARGS_FILE" || {
+  echo "FAIL wrong mode call: $(cat "$ARGS_FILE")"; exit 1
+}
+# The launcher stays open; a timer row steps, then Focus takes it. The
+# active Focus row ends the mode instead, so the fixture's Focus is the
+# active one: Enter on it clears.
+rm -f "$ARGS_FILE"
+xdotool key --repeat 20 --delay 5 BackSpace
+xdotool type --delay 20 'focus timer'
+xdotool key Return
+sleep 0.3
+xdotool key --repeat 20 --delay 5 BackSpace
+xdotool type --delay 20 'do not disturb'
+xdotool key Return
+i=0
+while [ ! -s "$ARGS_FILE" ]; do
+  i=$((i + 1)); [ "$i" -gt 100 ] && { echo 'FAIL mode was not cleared'; exit 1; }
+  sleep 0.05
+done
+grep -qxF 'mode clear' "$ARGS_FILE" || {
+  echo "FAIL wrong clear call: $(cat "$ARGS_FILE")"; exit 1
+}
+xdotool key Escape
+i=0
+while kill -0 "$LAUNCHER" 2>/dev/null; do
+  i=$((i + 1)); [ "$i" -gt 100 ] && { echo 'FAIL Escape in Modes'; exit 1; }
+  sleep 0.05
+done
+LAUNCHER=""
 echo "PASS ui-smoke"

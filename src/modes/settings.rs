@@ -737,6 +737,15 @@ pub(crate) fn settings_items() -> Vec<Item> {
             target: mode("screensaver"),
         },
         Item {
+            key: "settings:modes".into(),
+            group: "NIRUX Settings".into(),
+            name: "Modes".into(),
+            detail: "Focus, meeting, present, studio, game or normal, with timers".into(),
+            keywords: "settings modes mode focus meeting present studio game dnd timer".into(),
+            favorite: false,
+            target: mode("modes"),
+        },
+        Item {
             key: "settings:demos".into(),
             group: "NIRUX Settings".into(),
             name: "Demos".into(),
@@ -1055,6 +1064,7 @@ mod settings_tests {
             "settings:bar",
             "settings:screensaver",
             "settings:demos",
+            "settings:modes",
         ] {
             let item = items
                 .iter()

@@ -57,6 +57,12 @@ second, competing settings implementation.
   `demos`): the fullscreen NIRUX demos of NIRUDEMO with title, length and
   description; Enter plays one. The word `demo` (or `nirudemo`, `spela demo`)
   offers *Play demo*, which plays the default demo.
+- Modes view (`--modes`, *Modes* in NIRU Actions and NIRUX Settings): the
+  desktop modes of NIRUWM (normal, focus, meeting, present, studio, game)
+  with icon, description and the active one first; Enter turns one on or
+  ends the active one, and focus can take a timer of 25, 50 or 90 minutes.
+- *Layouts* in NIRU Actions opens NIRULAYOUT, which shows every window
+  layout as a live picture of the current workspace.
 - Manual view (`--manual`, *Manual* in NIRU Actions, or the phrases `manual`,
   `help`, `hjälp`): the chapters and headings of the installed NIRUX manual,
   searchable by heading and by the text under it; Enter opens the chapter at
@@ -156,11 +162,12 @@ Each view can be opened directly:
 | `--colors` | The last picked colors, and Pick color |
 | `--manual` | The NIRUX manual: chapters and headings, searchable |
 | `--files` | File search in the home folder, recent files first |
-| `--settings` | NIRUX Settings: appearance, wallpaper, displays, audio, keys, timing, bar, screensaver, demos |
+| `--settings` | NIRUX Settings: appearance, wallpaper, displays, audio, keys, timing, bar, screensaver, demos, modes |
 | `--themes`, `--displays`, `--power`, `--timing`, `--input` | Single settings views |
 | `--bar` | The bar's modules and settings: Enter turns a module on or off, Alt+Up/Down moves it, and the rows below switch position, icons, window title, date, time, tray and panels. Changes go through `nirubar --modules` and `--set` into `~/.config/niruwm/config.toml` (comments kept), and the bar reloads at once |
 | `--screensaver` | The screensaver's scenes: the chosen one first with a Preview row, then the others (Enter chooses one). Rows below choose which scenes shuffle may pick and step through the clock layout, clock panel, track line, seconds per photo and reduced motion. Changes go through `niruscreensaver --set` and `--shuffle` into `~/.config/niruui/screensaver.toml` (comments kept) |
 | `--demos` | The NIRUDEMO demos read from `nirudemo --list` (title, length as m:ss, description); Enter plays the chosen one with `nirudemo NUMBER`. Without NIRUDEMO the view says it is not installed (run `nirux update`) |
+| `--modes` | The desktop modes from `niructl mode list --json` (normal, focus, meeting, present, studio, game): the active one first, Enter turns a mode on, Enter on the active one or Normal ends it (`niructl mode clear`). A mode that takes minutes has a timer row (no timer, 25, 50, 90 min) that the next Enter on that mode uses. With an older NIRUWM the view says it has no mode list yet |
 | `--wifi`, `--wired`, `--bluetooth`, `--tailscale` | Network and devices |
 | `--sound`, `--microphone` | Outputs, inputs, streams, event sounds, microphone test |
 | `--clip` | NIRUCLIP capture profiles, overlays, camera check and preview, MP4/GIF export and sharing, recovery and status, inputs of a multichannel interface |

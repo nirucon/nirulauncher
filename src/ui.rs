@@ -498,6 +498,8 @@ impl Ui {
             "Screensaver"
         } else if self.mode == "demos" {
             "Demos"
+        } else if self.mode == "modes" {
+            "Modes"
         } else if self.mode == "wifi" {
             "Wi-Fi"
         } else if self.mode == "wired" {
@@ -852,6 +854,8 @@ impl Ui {
             "Enter chooses, toggles or steps · Esc close".to_string()
         } else if self.mode == "demos" {
             "Enter plays the demo; any key ends it · Esc close".to_string()
+        } else if self.mode == "modes" {
+            "Enter turns a mode on or off · Enter on a timer steps it · Esc close".to_string()
         } else if self.mode == "settings" {
             "Enter opens · Esc close · ↑↓ move".to_string()
         } else if self.mode == "themes" {
@@ -1612,6 +1616,11 @@ impl Ui {
         }
         if self.mode == "screensaver" {
             if let Some(keep) = self.screensaver_execute(key)? {
+                return Ok(keep);
+            }
+        }
+        if self.mode == "modes" {
+            if let Some(keep) = self.modes_execute(key)? {
                 return Ok(keep);
             }
         }
@@ -2396,6 +2405,7 @@ pub(crate) fn mode_hint(mode: &str, web: bool, files: bool) -> Option<&'static s
         "bar" => "type to filter modules",
         "screensaver" => "type to filter scenes and settings",
         "demos" => "type to filter demos",
+        "modes" => "type to filter modes",
         "share-pair" | "wifi" | "wired" | "agent" | "note" => return None,
         _ => "type to filter",
     })

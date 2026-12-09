@@ -1309,6 +1309,8 @@ pub(crate) fn picker_rows() -> Vec<Item> {
         ),
         crate::modes::colors::pick_item(),
         crate::modes::manual::action_item(),
+        crate::modes::workmodes::layouts_item(),
+        crate::modes::workmodes::action_item(),
     ]
     .into_iter()
     .chain(crate::modes::demos::action_items())

@@ -68,7 +68,7 @@ use x11rb::{
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// The views that `nirulauncher --VIEW` opens.
-pub(crate) const VIEWS: [&str; 33] = [
+pub(crate) const VIEWS: [&str; 34] = [
     "apps",
     "actions",
     "system-actions",
@@ -89,6 +89,7 @@ pub(crate) const VIEWS: [&str; 33] = [
     "bar",
     "screensaver",
     "demos",
+    "modes",
     "wifi",
     "wired",
     "sound",

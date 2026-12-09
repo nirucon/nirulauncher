@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.28.0 (unreleased, NIRUX phase 9)
+
+Works with the NIRUWM of NIRUX 0.15.0 (`niructl mode list --json`, `niructl
+mode set NAME [--minutes N]`, `niructl mode clear`) and with NIRULAYOUT. With
+an older NIRUWM the Modes view says the window manager has no mode list yet.
+No key binding changes.
+
+### Added
+
+- **Modes view** (`nirulauncher --modes`, NIRU Actions and NIRUX Settings:
+  "Modes"): every mode of NIRUWM's mode engine (normal, focus, meeting,
+  present, studio, game) with its icon, label and description, the active
+  one first under "Active now". Enter turns a mode on; Enter on the active
+  one (or on Normal) ends it with `niructl mode clear`. A mode that takes
+  minutes (focus) has a timer row below: Enter steps it through no timer,
+  25, 50 and 90 min, and the next time that mode is turned on here it gets
+  `--minutes N`. The list is read when the view opens and again after each
+  change; nothing polls. When niructl is missing or fails, one row says
+  why.
+- **Layouts** in NIRU Actions starts NIRULAYOUT (`nirulayout`), which shows
+  every window layout as a live picture of the current workspace.
+
+### Tests
+
+- `tests/ui-smoke.sh` sets and clears a mode through a stand-in `niructl`.
+- `tests/golden.sh` has the Modes view in every theme, from a stand-in
+  mode list.
+
 ## 0.27.0 (2026-12-08)
 
 Needs NIRUKIT 0.7.0 (`nirukit::search`). Works best with the
