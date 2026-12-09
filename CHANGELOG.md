@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.29.2 (2026-12-09)
+
+### Fixed
+
+- **Flaky tests under load.** `the_walker_and_fd_skip_the_same_things`
+  started `fd` by name while the demos tests pointed PATH at a sandbox, so
+  under parallel load it sometimes could not start `fd`; it now holds the
+  test environment lock, and its time bound for `fd` is only a guard
+  against a hang. `a_query_runs_once_until_forgotten` holds the same lock,
+  so a `forget()` from a sandboxed test can no longer fall between its
+  threads. No change to the launcher itself.
+
 ## 0.29.1 (2026-12-09)
 
 ### Fixed

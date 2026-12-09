@@ -1497,6 +1497,10 @@ mod tests {
 
     #[test]
     fn the_walker_and_fd_skip_the_same_things() {
+        // fd is found on PATH and started by name: tests that point PATH at
+        // a sandbox (the demos view) must not run meanwhile, or fd cannot be
+        // started. Under load that race made this test flaky.
+        let _env = crate::test_env_lock();
         let dir = std::env::temp_dir().join(format!("launcher-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for d in [
@@ -1550,7 +1554,9 @@ mod tests {
                 &roots,
                 &Terms::new("aao"),
                 &never,
-                Instant::now() + Duration::from_secs(5),
+                // Only a bound for a hung fd: a loaded machine may take
+                // seconds to start it, and `done` must still come true.
+                Instant::now() + Duration::from_secs(120),
             )
             .unwrap();
             assert!(done);

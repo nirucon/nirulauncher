@@ -124,6 +124,9 @@ mod tests {
 
     #[test]
     fn a_query_runs_once_until_forgotten() {
+        // Tests that sandbox PATH or HOME call forget() under this lock; one
+        // of those between two of the threads below would mean a second run.
+        let _env = crate::test_env_lock();
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         let fetch = || {
             RUNS.fetch_add(1, Ordering::SeqCst);
