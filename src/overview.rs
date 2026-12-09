@@ -72,6 +72,49 @@ pub(crate) struct Tag {
     pub(crate) thumbnail: String,
     #[serde(default)]
     pub(crate) windows: Vec<Win>,
+    /// The column strip of a Scroll workspace (NIRUWM 0.43 and newer); None
+    /// for every other layout, an older NIRUWM or a strip this view cannot
+    /// read.
+    #[serde(default, deserialize_with = "lenient")]
+    pub(crate) scroll: Option<Scroll>,
+}
+
+/// A Scroll workspace: its columns side by side on a strip wider than the
+/// screen. `x`, `width`, `view`, `offset` and `total` are strip pixels; the
+/// screen shows `offset..offset + view`.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct Scroll {
+    #[serde(default)]
+    pub(crate) view: i64,
+    #[serde(default)]
+    pub(crate) offset: i64,
+    #[serde(default)]
+    pub(crate) total: i64,
+    #[serde(default)]
+    pub(crate) columns: Vec<Column>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct Column {
+    #[serde(default)]
+    pub(crate) x: i64,
+    #[serde(default)]
+    pub(crate) width: i64,
+    #[serde(default)]
+    pub(crate) visible: bool,
+    #[serde(default)]
+    pub(crate) windows: Vec<Win>,
+}
+
+/// A part of the state that may be missing, null or not what this view
+/// expects: None then, and the rest of the state still reads.
+fn lenient<'de, D, T>(d: D) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 #[derive(Debug, Deserialize)]
@@ -125,6 +168,7 @@ pub(crate) fn parse_state(text: &str) -> std::result::Result<State, String> {
                 name: String::new(),
                 thumbnail: String::new(),
                 windows: Vec::new(),
+                scroll: None,
             });
         }
         monitor.tags.sort_by_key(|t| t.tag);
@@ -483,6 +527,75 @@ pub(crate) fn window_lines(windows: &[Win]) -> [String; 2] {
     }
 }
 
+/// A Scroll workspace's strip scaled to a thumbnail box `box_w` wide, in
+/// pixels from the box's left edge.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Strip {
+    /// The part on screen, where the thumbnail goes.
+    pub(crate) view_x: i16,
+    pub(crate) view_w: u16,
+    /// Each column off screen: its index in `Scroll::columns`, x and width.
+    pub(crate) hidden: Vec<(usize, i16, u16)>,
+}
+
+/// Where the strip's parts go in the box, or None when the whole strip is
+/// on screen (or the numbers make no sense): the card then shows the plain
+/// thumbnail as for any other layout.
+pub(crate) fn strip(scroll: &Scroll, box_w: u16) -> Option<Strip> {
+    let view = scroll.view;
+    let offset = scroll.offset.max(0);
+    if view <= 0 || box_w == 0 || scroll.columns.is_empty() {
+        return None;
+    }
+    // Every part fits on the strip, whatever `total` says.
+    let total = scroll
+        .columns
+        .iter()
+        .map(|c| c.x.max(0).saturating_add(c.width.max(0)))
+        .fold(scroll.total.max(offset.saturating_add(view)), i64::max);
+    if total <= view {
+        return None;
+    }
+    let bw = i64::from(box_w);
+    let at = |s: i64| -> i64 { (s.clamp(0, total) as i128 * bw as i128 / total as i128) as i64 };
+    let view_x = at(offset);
+    let view_w = (at(offset + view) - view_x).max(1);
+    let hidden = scroll
+        .columns
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| !c.visible && c.width > 0)
+        .filter_map(|(i, c)| {
+            let x = at(c.x);
+            let w = at(c.x.saturating_add(c.width)) - x;
+            (w >= 2).then_some((i, x as i16, w as u16))
+        })
+        .collect();
+    Some(Strip {
+        view_x: view_x as i16,
+        view_w: view_w as u16,
+        hidden,
+    })
+}
+
+/// The two lines of a placeholder for a column off screen: its first
+/// window's class (with how many more windows it holds) and title.
+pub(crate) fn column_lines(column: &Column) -> [String; 2] {
+    let Some(first) = column.windows.first() else {
+        return ["empty".into(), String::new()];
+    };
+    let mut class = if first.class.is_empty() {
+        "window".to_string()
+    } else {
+        first.class.clone()
+    };
+    if column.windows.len() > 1 {
+        class.push_str(&format!(" +{}", column.windows.len() - 1));
+    }
+    let title = first.title.split_whitespace().collect::<Vec<_>>().join(" ");
+    [class, title]
+}
+
 /// The age of `state.json` when it is old enough to mention.
 pub(crate) fn stale_note(age_secs: u64) -> Option<String> {
     (age_secs >= STALE_SECS).then(|| {
@@ -787,6 +900,103 @@ struct Thumb {
     pixels: Vec<u32>,
 }
 
+/// A Scroll card's strip in window coordinates: one band across the
+/// thumbnail box, the part on screen at `view_x` and a placeholder per
+/// column off screen.
+struct Band {
+    y: i16,
+    h: u16,
+    view_x: i16,
+    view_w: u16,
+    hidden: Vec<(usize, i16, u16)>,
+}
+
+/// The band of a Scroll card, None for every other card.
+fn band(card: &Card, monitor: &Monitor, tag: &Tag, m: i16, line: i16) -> Option<Band> {
+    let s = strip(tag.scroll.as_ref()?, card.thumb_w)?;
+    let (bx, by) = (card.x + m, card.y + m);
+    // The screen's aspect over the part on screen, but tall enough for a
+    // placeholder's two lines when the box has room.
+    let (_, fh) = fit(
+        monitor.width as usize,
+        monitor.height as usize,
+        s.view_w,
+        card.thumb_h,
+    );
+    let h = fh.max((line * 2 + 4).clamp(1, card.thumb_h as i16) as u16);
+    Some(Band {
+        y: by + (card.thumb_h as i16 - h as i16) / 2,
+        h,
+        view_x: bx + s.view_x,
+        view_w: s.view_w,
+        hidden: s
+            .hidden
+            .into_iter()
+            .map(|(i, x, w)| (i, bx + x, w))
+            .collect(),
+    })
+}
+
+/// The placeholders of a band's columns off screen: a framed box with the
+/// class and, when there is room, the title.
+#[allow(clippy::too_many_arguments)]
+fn draw_hidden(
+    renderer: &mut Renderer,
+    c: &RustConnection,
+    gc: Gcontext,
+    pal: &crate::config::Palette,
+    band: &Band,
+    scroll: &Scroll,
+    advance: i16,
+    line: i16,
+) -> Result<()> {
+    for &(i, x, w) in &band.hidden {
+        let Some(column) = scroll.columns.get(i) else {
+            continue;
+        };
+        // A pixel apart from its neighbours, as the gaps on screen.
+        let w = w.saturating_sub(1).max(1);
+        renderer.fill(
+            c,
+            gc,
+            Rectangle {
+                x,
+                y: band.y,
+                width: w,
+                height: band.h,
+            },
+            pal.surface,
+        )?;
+        rect_outline(renderer, c, gc, x, band.y, w, band.h, 1, pal.border)?;
+        let room = (i32::from(w) - 6) / i32::from(advance.max(1));
+        if room < 1 || band.h as i16 <= line {
+            continue;
+        }
+        let [class, title] = column_lines(column);
+        let two = !title.is_empty() && band.h as i16 >= line * 2 + 4;
+        let lines: &[(&str, u32)] = if two {
+            &[(&class, pal.foreground), (&title, pal.muted)]
+        } else {
+            &[(&class, pal.foreground)]
+        };
+        let mut top = band.y + (band.h as i16 - line * lines.len() as i16) / 2;
+        for &(text, colour) in lines {
+            let text = crate::ui::truncate(text, room as i16);
+            renderer.line(
+                c,
+                gc,
+                x + 3,
+                baseline(top, line),
+                &text,
+                colour,
+                pal.surface,
+            )?;
+            top += line;
+        }
+    }
+    Ok(())
+}
+
 fn run_overview(
     c: &RustConnection,
     root: Window,
@@ -823,16 +1033,35 @@ fn run_overview(
         .collect();
     let lay = layout(&sections, max_w, max_h, line);
     let (width, height, pad) = (lay.width, lay.height, lay.pad);
-    let thumbs: Vec<Option<Thumb>> = lay
+    let bands: Vec<Option<Band>> = lay
         .cards
         .iter()
         .map(|card| {
+            let mon = &state.monitors[card.section];
+            band(card, mon, &mon.tags[card.tag], margin(pad), line)
+        })
+        .collect();
+    let thumbs: Vec<Option<Thumb>> = lay
+        .cards
+        .iter()
+        .zip(&bands)
+        .map(|(card, band)| {
             let tag = &state.monitors[card.section].tags[card.tag];
             let image = load_thumbnail(dir, &tag.thumbnail)?;
-            let (tw, th) = fit(image.width, image.height, card.thumb_w, card.thumb_h);
+            // A Scroll card shows its picture where the screen is on the strip.
+            let (x, y, bw, bh) = match band {
+                Some(b) => (b.view_x, b.y, b.view_w, b.h),
+                None => (
+                    card.x + margin(pad),
+                    card.y + margin(pad),
+                    card.thumb_w,
+                    card.thumb_h,
+                ),
+            };
+            let (tw, th) = fit(image.width, image.height, bw, bh);
             Some(Thumb {
-                x: card.x + margin(pad) + (card.thumb_w as i16 - tw as i16) / 2,
-                y: card.y + margin(pad) + (card.thumb_h as i16 - th as i16) / 2,
+                x: x + (bw as i16 - tw as i16) / 2,
+                y: y + (bh as i16 - th as i16) / 2,
                 w: tw,
                 pixels: scale(&image, tw, th),
             })
@@ -947,16 +1176,27 @@ fn run_overview(
                 },
                 pal.background,
             )?;
+            if let (Some(band), Some(scroll)) = (&bands[i], &tag.scroll) {
+                draw_hidden(renderer, c, gc, &pal, band, scroll, advance, line)?;
+            }
+            // The text of a card without a picture goes where the picture would.
+            let (px, pw) = match &bands[i] {
+                Some(b) => (b.view_x, b.view_w),
+                None => (bx, card.thumb_w),
+            };
             match &thumbs[i] {
                 Some(t) => renderer.pixels(c, gc, t.x, t.y, t.w, &t.pixels)?,
                 None => {
+                    if let Some(b) = &bands[i] {
+                        rect_outline(renderer, c, gc, b.view_x, b.y, b.view_w, b.h, 1, pal.border)?;
+                    }
                     let text = if tag.windows.is_empty() {
                         "empty"
                     } else {
                         "no preview"
                     };
-                    let text = crate::ui::truncate(text, chars(i32::from(card.thumb_w)));
-                    let x = bx + (card.thumb_w as i16 - advance * text.chars().count() as i16) / 2;
+                    let text = crate::ui::truncate(text, chars(i32::from(pw)));
+                    let x = px + (pw as i16 - advance * text.chars().count() as i16) / 2;
                     let top = by + (card.thumb_h as i16 - line) / 2;
                     renderer.line(
                         c,
@@ -1311,6 +1551,76 @@ mod tests {
             Some("0x1a00007")
         );
         assert_eq!(focused_window(&state.monitors[0].tags[0]), None);
+    }
+
+    fn scroll_state(scroll: &str) -> State {
+        parse_state(&format!(
+            r#"{{"version":1,"monitors":[{{"index":0,"width":1920,"height":1080,"current_tag":1,
+                "tags":[{{"tag":1,"windows":[],"scroll":{scroll}}}]}}]}}"#
+        ))
+        .unwrap()
+    }
+
+    const SCROLL: &str = r#"{"view":1000,"offset":500,"total":2000,"columns":[
+        {"index":0,"x":0,"width":490,"preset":"1/2","visible":false,
+         "windows":[{"id":"0x1","class":"kitty","title":"  ~/src  "},{"id":"0x2","class":"kitty","title":"b"}]},
+        {"index":1,"x":500,"width":490,"preset":"1/2","visible":true,"windows":[]},
+        {"index":2,"x":1000,"width":490,"preset":"1/2","visible":true,"windows":[]},
+        {"index":3,"x":1500,"width":500,"preset":"1/2","visible":false,
+         "windows":[{"id":"0x3","class":"","title":""}]}]}"#;
+
+    #[test]
+    fn a_scroll_strip_is_read_leniently() {
+        let scroll = |s: &str| scroll_state(s).monitors[0].tags[0].scroll.is_some();
+        assert!(scroll(SCROLL));
+        assert!(!scroll("null"));
+        // Something this view cannot read is no strip, not a broken overview.
+        assert!(!scroll("5"));
+        assert!(!scroll(r#"{"columns":"many"}"#));
+        // An older NIRUWM writes no strip at all.
+        assert!(parse_state(STATE).unwrap().monitors[0].tags[0]
+            .scroll
+            .is_none());
+    }
+
+    #[test]
+    fn the_strip_is_scaled_to_the_box() {
+        let state = scroll_state(SCROLL);
+        let scroll = state.monitors[0].tags[0].scroll.as_ref().unwrap();
+        let s = strip(scroll, 200).unwrap();
+        // 2000 strip pixels in 200: the screen (500..1500) is 50..150.
+        assert_eq!((s.view_x, s.view_w), (50, 100));
+        assert_eq!(s.hidden, [(0, 0, 49), (3, 150, 50)]);
+        assert_eq!(
+            column_lines(&scroll.columns[0]),
+            ["kitty +1".to_string(), "~/src".to_string()]
+        );
+        assert_eq!(column_lines(&scroll.columns[3])[0], "window");
+        assert_eq!(column_lines(&scroll.columns[1])[0], "empty");
+        // Columns past `total` still fit in the box.
+        let wide = scroll_state(&SCROLL.replace(r#""total":2000"#, r#""total":10"#));
+        let s = strip(wide.monitors[0].tags[0].scroll.as_ref().unwrap(), 200).unwrap();
+        assert!(s
+            .hidden
+            .iter()
+            .all(|&(_, x, w)| x >= 0 && x as u16 + w <= 200));
+    }
+
+    #[test]
+    fn a_strip_on_screen_or_without_sense_is_a_plain_card() {
+        let fits = r#"{"view":1000,"offset":0,"total":1000,"columns":[
+            {"x":0,"width":1000,"visible":true,"windows":[]}]}"#;
+        let state = scroll_state(fits);
+        assert!(strip(state.monitors[0].tags[0].scroll.as_ref().unwrap(), 200).is_none());
+        for broken in [
+            r#"{"view":0,"offset":0,"total":3000,"columns":[{"x":0,"width":10}]}"#,
+            r#"{"view":1000,"offset":0,"total":3000,"columns":[]}"#,
+        ] {
+            let state = scroll_state(broken);
+            assert!(strip(state.monitors[0].tags[0].scroll.as_ref().unwrap(), 200).is_none());
+        }
+        let state = scroll_state(SCROLL);
+        assert!(strip(state.monitors[0].tags[0].scroll.as_ref().unwrap(), 0).is_none());
     }
 
     #[test]

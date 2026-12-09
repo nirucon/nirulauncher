@@ -52,6 +52,7 @@ thumb mon0-tag1.ppm 384x216 '#1d3557-#457b9d' '#e63946'
 thumb mon0-tag2.ppm 384x216 '#2a9d8f-#264653' '#e9c46a'
 thumb mon0-tag7.ppm 384x216 '#6d597a-#355070' '#eaac8b'
 thumb mon1-tag1.ppm 384x162 '#3a5a40-#a3b18a' '#dad7cd'
+thumb mon1-tag2.ppm 384x162 '#14213d-#3d5a80' '#2b9348'
 printf 'P6\n384 216\n255\n\001\002' > "$D/mon0-tag5.ppm"   # cut short
 
 cat > "$D/state.json" <<'JSON'
@@ -75,7 +76,24 @@ cat > "$D/state.json" <<'JSON'
    "tags":[
     {"tag":1,"name":"","thumbnail":"mon1-tag1.ppm","captured":1,
      "windows":[{"id":"0x600001","class":"signal","title":"Signal","focused":true}]},
-    {"tag":4,"name":"","thumbnail":"mon1-tag4.ppm","captured":1,"windows":[]}]}]}
+    {"tag":2,"name":"","thumbnail":"mon1-tag2.ppm","captured":1,
+     "windows":[{"id":"0x600010","class":"kitty","title":"build","focused":true}],
+     "scroll":{"view":2560,"offset":2560,"total":6400,"columns":[
+      {"index":0,"x":0,"width":1270,"preset":"1/2","visible":false,
+       "windows":[{"id":"0x600011","class":"firefox","title":"Release notes"}]},
+      {"index":1,"x":1280,"width":1270,"preset":"1/2","visible":false,
+       "windows":[{"id":"0x600012","class":"nirunote","title":"inbox.md"},{"id":"0x600013","class":"nirunote","title":"todo.md"}]},
+      {"index":2,"x":2560,"width":1270,"preset":"1/2","visible":true,
+       "windows":[{"id":"0x600010","class":"kitty","title":"build"}]},
+      {"index":3,"x":3840,"width":1270,"preset":"1/2","visible":true,
+       "windows":[{"id":"0x600014","class":"kitty","title":"logs"}]},
+      {"index":4,"x":5120,"width":1280,"preset":"1/2","visible":false,
+       "windows":[{"id":"0x600015","class":"Gimp","title":"GIMP"}]}]}},
+    {"tag":4,"name":"","thumbnail":"mon1-tag4.ppm","captured":1,"windows":[],
+     "scroll":{"view":2560,"offset":0,"total":3840,"columns":[
+      {"index":0,"x":0,"width":2550,"preset":"1","visible":true,"windows":[]},
+      {"index":1,"x":2560,"width":1280,"preset":"1/2","visible":false,
+       "windows":[{"id":"0x600016","class":"mpv","title":"film.mkv"}]}]}}]}]}
 JSON
 
 open_view() {
@@ -119,12 +137,37 @@ for theme in niru-noir niru-carl-larsson; do
   # The thumbnail's red square is on screen.
   convert "$T/win.xwd" -format %c histogram:info:- | grep -qi '#e63946' \
     || fail "$theme: the tag 1 thumbnail is not drawn"
+  # The Scroll workspace's picture sits on its strip.
+  convert "$T/win.xwd" -format %c histogram:info:- | grep -qi '#2b9348' \
+    || fail "$theme: the Scroll workspace's thumbnail is not drawn"
   shot "overview-$theme"
   xdotool key Escape
   closed "$theme Escape"
   echo "PASS overview draws in $theme ($colours colours)"
 done
 [ ! -s "$NIRUCTL_LOG" ] || fail "Escape ran niructl: $(cat "$NIRUCTL_LOG")"
+
+# Without the strips (an older NIRUWM) the Scroll cards draw as before, so
+# the frame with strips must differ from it.
+cp "$D/state.json" "$T/state.scroll"
+python3 -c 'import json,sys
+s=json.load(open(sys.argv[1]))
+for m in s["monitors"]:
+    for t in m["tags"]: t.pop("scroll", None)
+json.dump(s, open(sys.argv[1], "w"))' "$D/state.json"
+open_view --overview
+xwd -id "$WIN" -silent > "$T/plain.xwd"
+shot overview-noscroll
+xdotool key Escape
+closed "plain Escape"
+cp "$T/state.scroll" "$D/state.json"
+open_view --overview
+xwd -id "$WIN" -silent > "$T/strip.xwd"
+xdotool key Escape
+closed "strip Escape"
+diff=$(compare -metric AE "$T/plain.xwd" "$T/strip.xwd" null: 2>&1 || :)
+[ "${diff%% *}" -gt 1000 ] 2>/dev/null || fail "the Scroll strips change nothing ($diff)"
+echo "PASS Scroll workspaces draw as a strip ($diff pixels differ)"
 
 # Enter on the start card: the focused monitor's current tag and its window.
 open_view --overview
