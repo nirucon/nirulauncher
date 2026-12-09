@@ -3,6 +3,12 @@
 use crate::*;
 
 pub(crate) fn tailscale_items() -> Vec<Item> {
+    let mut items: Vec<Item> = crate::modes::remote::tailscale_item().into_iter().collect();
+    items.extend(tailscale_peer_items());
+    items
+}
+
+fn tailscale_peer_items() -> Vec<Item> {
     let peers = match tailscale::peers() {
         Ok(peers) => peers,
         Err(error) => {
@@ -1311,6 +1317,7 @@ pub(crate) fn picker_rows() -> Vec<Item> {
         crate::modes::manual::action_item(),
         crate::modes::workmodes::layouts_item(),
         crate::modes::workmodes::action_item(),
+        crate::modes::remote::action_item(),
     ]
     .into_iter()
     .chain(crate::modes::demos::action_items())

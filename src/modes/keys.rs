@@ -10,7 +10,9 @@
 use crate::*;
 
 pub(crate) const KEY_PREFIX: &str = "keys:";
-const HEADING: &str = "keyshead:";
+/// Rows with this key prefix are headings: drawn in the accent colour,
+/// never selected (the Remote view's choices use it too).
+pub(crate) const HEADING: &str = "keyshead:";
 
 pub(crate) fn is_heading(item: &Item) -> bool {
     item.key.starts_with(HEADING)

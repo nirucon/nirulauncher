@@ -121,6 +121,13 @@ pub(crate) fn launcher_table(mode: &str, web: bool, files: bool) -> KeyTable<Doc
             .row("Enter", "Turn the module on or off")
             .row("Alt+Up, Alt+Down", "Move the module"),
         "note" => t.row("Enter", "Save the note"),
+        "remote" => t
+            .row("Enter", "Connect with the row's default kind")
+            .row(
+                "Ctrl+Enter, Right",
+                "Choose: my screen, a monitor, own desktop, edit…",
+            )
+            .row("Ctrl+R", "Check the machines again"),
         "agent" => t.row("Enter", "Start OpenCode with the prompt"),
         _ if web => t.row("Enter", "Open the search"),
         _ => t.row("Enter", "Open or run the selected row"),

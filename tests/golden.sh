@@ -1,7 +1,8 @@
 #!/bin/sh
 # Golden images of NIRULAUNCHER in a private Xvfb with a fake home, a fixed
 # font and four themes: the Apps view (empty and with a search), Settings,
-# Quick Settings, emoji, colors, Modes, the help layer, and `--dmenu` (a list, a
+# Quick Settings, emoji, colors, Modes, Remote and its choices, the help layer,
+# and `--dmenu` (a list, a
 # search, multi-select, a password and its help). Compare two runs with
 # NIRUKIT's tools/golden-compare.py; a binary without `--dmenu` or the help
 # layer simply leaves those images out.
@@ -52,6 +53,25 @@ cat <<'JSON'
 JSON
 EOF
 chmod +x "$SB/bin/niructl"
+# The Remote view reads NIRUREMOTE's lists (the 0.3 contract).
+cat > "$SB/bin/niruremote" <<'EOF'
+#!/bin/sh
+case "$*" in
+  'connections --json') cat <<'JSON'
+[{"id":"c2","name":"Studio","group":"Home","target":"othala.tail.ts.net","protocol":"nirux","kind":"desktop","options":{}},
+{"id":"c1","name":"Office PC","group":"Work","target":"user@winhost","protocol":"rdp","kind":"screen","options":{}}]
+JSON
+  ;;
+  'peers --json'|'peers --refresh --json') cat <<'JSON'
+[{"name":"othala","host":"othala.tail.ts.net","os":"linux","online":true,"state":"ready","kinds":["screen","desktop"],"monitors":2},
+{"name":"void3","host":"void3.tail.ts.net","os":"linux","online":true,"state":"locked","kinds":["screen","desktop"]},
+{"name":"server","host":"server.tail.ts.net","os":"linux","online":true,"state":"no-session","kinds":["desktop","ssh"]},
+{"name":"laptop","host":"laptop.tail.ts.net","os":"linux","online":false,"state":"offline","kinds":["screen"]}]
+JSON
+  ;;
+esac
+EOF
+chmod +x "$SB/bin/niruremote"
 FONT=${GOLDEN_FONT:-/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf}
 printf 'font_path = "%s"\n' "$FONT" > "$XDG_CONFIG_HOME/nirulauncher/config.toml"
 Xvfb "$D" -screen 0 1920x1080x24 -nolisten tcp -noreset >"$SB/xvfb.log" 2>&1 &
@@ -109,6 +129,8 @@ for theme in niru-noir niru-forest-vigil niru-nord niru-carl-larsson; do
   view "emoji-$theme" type:heart -- --emoji
   view "colors-$theme" -- --colors
   view "modes-$theme" -- --modes
+  view "remote-$theme" -- --remote
+  view "remote-menu-$theme" type:othala ctrl+Return -- --remote
   "$BIN" --dmenu --version >/dev/null 2>&1 || continue
   view "help-apps-$theme" F1 -- --apps
   STDIN="$SB/menu" view "dmenu-$theme" -- --dmenu -p Pick:

@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.29.0 (unreleased)
+
+Works with NIRUREMOTE 0.3 (`niruremote connections --json`, `peers
+[--refresh] --json`, `connect TARGET [--kind screen|desktop] [--monitor N|all]
+[--protocol rdp|vnc|ssh]`, `connections add|edit|remove`). NIRUREMOTE 0.2's
+`peers --json` is read too. No key binding changes.
+
+### Added
+
+- **Remote view** (`nirulauncher --remote`, NIRU Actions: "Remote", and
+  "Remote desktop…" at the top of the Tailscale view when NIRUREMOTE is
+  installed): the saved connections grouped by their group, then the
+  tailnet's machines ordered by the state NIRUREMOTE reports (ready, locked,
+  RDP/VNC, no session, update needed, not installed, SSH denied, Wayland,
+  offline with when it was last seen) and the kinds each offers (my screen,
+  own desktop, RDP, VNC, SSH). The view never infers readiness itself.
+- Enter connects with the row's default kind (a locked screen still connects:
+  NIRULOCK shows and nothing is unlocked; a machine without a session gets an
+  own desktop; an offline or not-ready machine opens its choices instead).
+  Ctrl+Enter, Shift+Enter or Right opens the choices: my screen, each monitor
+  or all, own desktop, RDP, VNC, SSH, Edit…, Remove (a second Enter
+  confirms), Save as a connection… and Copy the address. Esc goes back.
+- Add and edit is a short form in the query line (name, group, target,
+  protocol and kind with Tab, user, password). The password is masked, held
+  in memory only and given to `niruremote connections add|edit …
+  --password-stdin` on standard input; NIRUREMOTE keeps it in the login
+  keyring. Targets that could read as an option or a shell word are refused.
+- The rows of the last open are cached (`~/.cache/nirulauncher/remote.json`,
+  0600, names and states only) and painted at once; NIRUREMOTE's lists
+  replace them, then `peers --refresh --json` checks the tailnet in the
+  background (Ctrl+R again). Typing filters.
+- Tests: six unit tests, `tests/remote.sh` (Xvfb, fake NIRUREMOTE, or
+  `REAL_NIRUREMOTE=` for the read-only part) and two golden images per theme
+  (`remote`, `remote-menu`); the 52 earlier golden images are unchanged.
+
 ## 0.28.0 (2026-12-09)
 
 Works with the NIRUWM of NIRUX 0.15.0 (`niructl mode list --json`, `niructl

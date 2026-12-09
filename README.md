@@ -61,6 +61,15 @@ second, competing settings implementation.
   desktop modes of NIRUWM (normal, focus, meeting, present, studio, game)
   with icon, description and the active one first; Enter turns one on or
   ends the active one, and focus can take a timer of 25, 50 or 90 minutes.
+- Remote view (`--remote`, *Remote* in NIRU Actions and *Remote desktop…* in
+  the Tailscale view): NIRUREMOTE's saved connections, grouped, then the
+  tailnet's machines with the state NIRUREMOTE reports (ready, locked, no
+  session, offline, update needed, SSH denied, ...) and the kinds each offers
+  (my screen, own desktop, RDP, VNC, SSH). Enter connects with the row's
+  default kind; Ctrl+Enter or Right offers the kinds, a monitor, edit, remove,
+  save and copy. Add and edit is a short form; a password is typed masked and
+  handed to NIRUREMOTE on standard input, which keeps it in the login keyring.
+  The last list shows at once and the tailnet is checked in the background.
 - *Layouts* in NIRU Actions opens NIRULAYOUT, which shows every window
   layout as a live picture of the current workspace.
 - Manual view (`--manual`, *Manual* in NIRU Actions, or the phrases `manual`,
@@ -168,6 +177,7 @@ Each view can be opened directly:
 | `--screensaver` | The screensaver's scenes: the chosen one first with a Preview row, then the others (Enter chooses one). Rows below choose which scenes shuffle may pick and step through the clock layout, clock panel, track line, seconds per photo and reduced motion. Changes go through `niruscreensaver --set` and `--shuffle` into `~/.config/niruui/screensaver.toml` (comments kept) |
 | `--demos` | The NIRUDEMO demos read from `nirudemo --list` (title, length as m:ss, description); Enter plays the chosen one with `nirudemo NUMBER`. Without NIRUDEMO the view says it is not installed (run `nirux update`) |
 | `--modes` | The desktop modes from `niructl mode list --json` (normal, focus, meeting, present, studio, game): the active one first, Enter turns a mode on, Enter on the active one or Normal ends it (`niructl mode clear`). A mode that takes minutes (focus, meeting, present, game) has a timer row (no timer, 25, 50, 90 min) that the next Enter on that mode uses. With an older NIRUWM the view says it has no mode list yet |
+| `--remote` | NIRUREMOTE: saved connections by group, then the tailnet's machines with their state (`niruremote connections --json`, `peers --json`, then `peers --refresh --json` in the background; the last answer is cached in `~/.cache/nirulauncher/remote.json` and shown at once). Enter runs `niruremote connect TARGET` with the row's default kind; Ctrl+Enter or Right lists the choices (my screen, a monitor, own desktop, RDP, VNC, SSH, edit, remove with a second Enter, save as a connection, copy the address); Ctrl+R checks the machines again. *Add connection…* asks name, group, target, protocol (Tab cycles), kind, user and password, and runs `niruremote connections add|edit … [--password-stdin]` with the password on standard input only. Without NIRUREMOTE the view says how to install it |
 | `--wifi`, `--wired`, `--bluetooth`, `--tailscale` | Network and devices |
 | `--sound`, `--microphone` | Outputs, inputs, streams, event sounds, microphone test |
 | `--clip` | NIRUCLIP capture profiles, overlays, camera check and preview, MP4/GIF export and sharing, recovery and status, inputs of a multichannel interface |

@@ -17,6 +17,7 @@ pub(crate) mod keys;
 pub(crate) mod manual;
 pub(crate) mod network;
 pub(crate) mod note;
+pub(crate) mod remote;
 pub(crate) mod screensaver;
 pub(crate) mod settings;
 pub(crate) mod web;
@@ -62,6 +63,7 @@ pub(crate) fn pending_item(mode: &str) -> Item {
         "screensaver" => ("Screensaver", "Loading the screensaver…"),
         "demos" => ("Demos", "Loading the demos…"),
         "modes" => ("Modes", "Loading the modes…"),
+        "remote" => ("Remote", "Reading NIRUREMOTE…"),
         _ => ("", "Loading…"),
     };
     Item {
@@ -173,6 +175,9 @@ pub(crate) fn view_catalog(
         "screensaver" => job(Box::new(screensaver::screensaver_items), Vec::new()),
         "demos" => job(Box::new(demos::demos_items), Vec::new()),
         "modes" => job(Box::new(workmodes::modes_items), Vec::new()),
+        // The rows of the last open at once, NIRUREMOTE's answer after.
+        "remote" => job(Box::new(remote::provider_items), remote::cached_items()),
+        m if m.starts_with(remote::MENU) => ready(remote::menu_items(&m[remote::MENU.len()..])),
         "sound" => ready(sound_items(None, None, Some("Loading audio…"))),
         "health" => job(Box::new(health_provider_items), health_static_items()),
         _ => job(Box::new(saved_action_rows), app_items(desktop::discover())),

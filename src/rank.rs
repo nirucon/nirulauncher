@@ -160,8 +160,16 @@ pub(crate) fn ranked_for_mode(
             recent: 0..0,
         };
     }
+    if mode.starts_with(crate::modes::remote::MENU) && !query.trim().is_empty() {
+        // A search finds choices; the heading row only says what they are for.
+        let mut base = ranked(items, query, usage, false);
+        base.order
+            .retain(|&i| !crate::modes::keys::is_heading(&items[i]));
+        return base;
+    }
     if (mode.starts_with(crate::modes::actions::DISCORD_MODE)
-        || mode.starts_with(crate::modes::clip::CLIP_INPUTS_MODE))
+        || mode.starts_with(crate::modes::clip::CLIP_INPUTS_MODE)
+        || mode.starts_with(crate::modes::remote::MENU))
         && query.trim().is_empty()
     {
         // The Discord preview reads top to bottom: target, content, text,
@@ -173,7 +181,15 @@ pub(crate) fn ranked_for_mode(
     }
     if matches!(
         mode,
-        "keys" | "emoji" | "colors" | "manual" | "bar" | "screensaver" | "demos" | "modes"
+        "keys"
+            | "emoji"
+            | "colors"
+            | "manual"
+            | "bar"
+            | "screensaver"
+            | "demos"
+            | "modes"
+            | "remote"
     ) && query.trim().is_empty()
     {
         // Grouped in NIRUWM's order, recents first, newest color first; the

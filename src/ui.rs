@@ -94,6 +94,8 @@ pub(crate) struct Ui {
     pub(crate) help_offset: usize,
     /// The suite's standard keys (`nirukit::keys`).
     pub(crate) std_keys: crate::stdkeys::KeyTable<crate::stdkeys::Standard>,
+    /// The Remote view: its form, the tailnet check and a pending removal.
+    pub(crate) remote: crate::modes::remote::State,
 }
 
 pub(crate) fn intern(c: &RustConnection, name: &str) -> Result<Atom> {
@@ -381,6 +383,7 @@ impl Ui {
             help: false,
             help_offset: 0,
             std_keys: crate::stdkeys::standard_keys(),
+            remote: Default::default(),
             items,
             filtered,
             usage,
@@ -434,7 +437,13 @@ impl Ui {
             },
             pal.surface,
         )?;
-        let title = if self.wifi_secret.is_some() {
+        let title = if let Some(form) = &self.remote.form {
+            if form.id.is_some() {
+                "Edit connection"
+            } else {
+                "Add connection"
+            }
+        } else if self.wifi_secret.is_some() {
             "Connect to Wi-Fi"
         } else if self.number_edit.is_some() {
             "Idle and lock timing"
@@ -500,6 +509,10 @@ impl Ui {
             "Demos"
         } else if self.mode == "modes" {
             "Modes"
+        } else if self.mode == crate::modes::remote::MODE {
+            "Remote"
+        } else if self.mode.starts_with(crate::modes::remote::MENU) {
+            "Remote · choose"
         } else if self.mode == "wifi" {
             "Wi-Fi"
         } else if self.mode == "wired" {
@@ -523,7 +536,9 @@ impl Ui {
         } else {
             "Search applications"
         };
-        let query = if let Some(secret) = &self.wifi_secret {
+        let query = if let Some(form) = &self.remote.form {
+            form.prompt()
+        } else if let Some(secret) = &self.wifi_secret {
             if secret.hidden && secret.stage == 0 {
                 format!("Hidden network SSID: {}", secret.buffer)
             } else {
@@ -557,6 +572,7 @@ impl Ui {
             && self.number_edit.is_none()
             && self.wifi_secret.is_none()
             && self.wifi_busy.is_none()
+            && self.remote.form.is_none()
         {
             pal.muted
         } else {
@@ -791,6 +807,8 @@ impl Ui {
             "Enter saves the layout · Esc cancels".to_string()
         } else if !self.error.is_empty() {
             self.error.clone()
+        } else if self.remote.form.is_some() {
+            "Enter next field · Tab next choice · Esc cancels".to_string()
         } else if self.files_query().is_some() {
             let keys = "Enter open · Ctrl+Enter folder · Shift+Enter copy path";
             if self.files.rx.is_some() {
@@ -856,6 +874,12 @@ impl Ui {
             "Enter plays the demo; any key ends it · Esc close".to_string()
         } else if self.mode == "modes" {
             "Enter turns a mode on or off · Enter on a timer steps it · Esc close".to_string()
+        } else if self.mode == crate::modes::remote::MODE && self.remote.checking {
+            "Checking the machines… · Enter connects · → choices · Esc close".to_string()
+        } else if self.mode == crate::modes::remote::MODE {
+            "Enter connects · Ctrl+Enter or → choices · Ctrl+R check again · Esc close".to_string()
+        } else if self.mode.starts_with(crate::modes::remote::MENU) {
+            "Enter chooses · Esc back".to_string()
         } else if self.mode == "settings" {
             "Enter opens · Esc close · ↑↓ move".to_string()
         } else if self.mode == "themes" {
@@ -1327,6 +1351,10 @@ impl Ui {
                 self.filtered.push(pending);
             }
         }
+        if self.mode.starts_with(crate::modes::remote::MENU) {
+            // The choices are short: typing picks the best match.
+            self.selected = 0;
+        }
         self.selected = self.selected.min(self.filtered.len().saturating_sub(1));
         if self
             .filtered
@@ -1472,6 +1500,11 @@ impl Ui {
         let error = std::mem::take(&mut self.error);
         self.items.truncate(self.plain_items);
         self.items.retain(|item| !is_pending(item));
+        if self.mode == crate::modes::remote::MODE {
+            // NIRUREMOTE's answer is the whole list: the cached rows go, and
+            // so do machines and connections that are gone.
+            self.items.clear();
+        }
         // A provider row with the key of a row already shown replaces it.
         let shown = self.items.len();
         for row in rows {
@@ -1520,6 +1553,9 @@ impl Ui {
             {
                 self.selected = 1;
             }
+        }
+        if self.mode == crate::modes::remote::MODE {
+            self.remote_arrived();
         }
         self.reveal_selection();
         self.draw()?;
@@ -1623,6 +1659,9 @@ impl Ui {
             if let Some(keep) = self.modes_execute(key)? {
                 return Ok(keep);
             }
+        }
+        if let Some(keep) = self.remote_execute(key)? {
+            return Ok(keep);
         }
         // Play demo is offered in Apps, NIRU Actions and the Demos view.
         if let Some(keep) = self.demo_execute(key)? {
@@ -2017,6 +2056,10 @@ impl Ui {
                         self.wifi_secret_key(key)?;
                         continue;
                     }
+                    if self.remote.form.is_some() {
+                        self.remote_form_key(key)?;
+                        continue;
+                    }
                     // While a layout profile is being named, the keys belong
                     // to the name and nothing else.
                     if self.profile_name.is_some() {
@@ -2040,6 +2083,19 @@ impl Ui {
                     }
                     if e.state.contains(KeyButMask::CONTROL) && key == 0x72 && self.mode == "wifi" {
                         self.start_wifi_job("Scanning for networks…".into(), || Ok(()))?;
+                        continue;
+                    }
+                    if e.state.contains(KeyButMask::CONTROL)
+                        && key == 0x72
+                        && self.mode == crate::modes::remote::MODE
+                    {
+                        self.remote_refresh()?;
+                        continue;
+                    }
+                    if key == 0xff53
+                        && self.mode == crate::modes::remote::MODE
+                        && self.remote_menu()?
+                    {
                         continue;
                     }
                     if e.state.contains(KeyButMask::CONTROL) && key == 0x72 && self.mode == "keys" {
@@ -2100,6 +2156,9 @@ impl Ui {
                                 self.draw()?;
                             } else if self.sound_pick.is_some() {
                                 self.set_sound_pick(None)?;
+                            } else if self.mode.starts_with(crate::modes::remote::MENU) {
+                                self.remote.remove = None;
+                                self.switch_mode(crate::modes::remote::MODE)?;
                             } else {
                                 self.close()?;
                                 return Ok(());
@@ -2406,6 +2465,7 @@ pub(crate) fn mode_hint(mode: &str, web: bool, files: bool) -> Option<&'static s
         "screensaver" => "type to filter scenes and settings",
         "demos" => "type to filter demos",
         "modes" => "type to filter modes",
+        "remote" => "type to filter machines and connections",
         "share-pair" | "wifi" | "wired" | "agent" | "note" => return None,
         _ => "type to filter",
     })
