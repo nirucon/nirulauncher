@@ -1364,6 +1364,15 @@ impl Ui {
     }
 
     fn remote_spawn(&mut self, key: &str, argv: Vec<String>) -> Result<Option<bool>> {
+        // A target is never an option, whatever a list said.
+        if argv
+            .get(2)
+            .is_none_or(|t| t.is_empty() || t.starts_with('-'))
+        {
+            self.error = "That target cannot be used".into();
+            self.draw()?;
+            return Ok(Some(true));
+        }
         match spawn_command(&argv, None, false, &self.cfg) {
             Ok(()) => {
                 record_usage(key);
