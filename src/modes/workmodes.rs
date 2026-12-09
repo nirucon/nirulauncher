@@ -116,6 +116,32 @@ pub(crate) fn unavailable(detail: String) -> Vec<Item> {
     )]
 }
 
+/// Whether some installed font has every non-ASCII character of `icon`
+/// (fontconfig's charset, asked once per character). NIRUWM's mode icons
+/// are Material Design glyphs of a Nerd Font; without one they would draw
+/// as boxes, so the row shows only the mode's name. Without fc-list the
+/// icon is kept.
+fn glyphs_installed(icon: &str) -> bool {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static KNOWN: Mutex<Option<HashMap<char, bool>>> = Mutex::new(None);
+    if cfg!(test) {
+        return true;
+    }
+    let mut guard = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let known = guard.get_or_insert_with(HashMap::new);
+    icon.chars().filter(|c| !c.is_ascii()).all(|c| {
+        *known.entry(c).or_insert_with(|| {
+            std::process::Command::new("fc-list")
+                .args([&format!(":charset={:x}", u32::from(c)), "file"])
+                .stderr(std::process::Stdio::null())
+                .output()
+                .map(|o| !o.status.success() || !o.stdout.is_empty())
+                .unwrap_or(true)
+        })
+    })
+}
+
 /// The rows: the active mode first, then the others in NIRUWM's order,
 /// then a timer row for each mode that takes minutes.
 pub(crate) fn items_from(modes: &[Mode], minutes: &dyn Fn(&str) -> u32) -> Vec<Item> {
@@ -123,7 +149,7 @@ pub(crate) fn items_from(modes: &[Mode], minutes: &dyn Fn(&str) -> u32) -> Vec<I
         return unavailable("This NIRUWM lists no modes; run nirux update".into());
     }
     let line = |m: &Mode| {
-        if m.icon.trim().is_empty() {
+        if m.icon.trim().is_empty() || !glyphs_installed(m.icon.trim()) {
             m.title().to_string()
         } else {
             format!("{}  {}", m.icon.trim(), m.title())

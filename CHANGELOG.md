@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.29.1 (2026-12-09)
+
+### Fixed
+
+- **Modes view icons drawn as boxes** on a host without a Nerd Font that
+  has NIRUWM's mode glyphs: a row shows the mode's icon only when an
+  installed font has it (fontconfig, asked once per glyph), else just the
+  name.
+- Remote view: "monitor N" passes `--monitor N-1` (NIRUREMOTE counts
+  monitors from 0).
+
 ## 0.29.0 (2026-12-09)
 
 Works with NIRUREMOTE 0.3 (`niruremote connections --json`, `peers
