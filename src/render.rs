@@ -155,6 +155,14 @@ impl Renderer {
         self.text.covers(ch)
     }
 
+    /// Whether a Nirufont icon can be drawn on the text's own grid: the font
+    /// is a Nirufont with the icons merged in and has this one. Two glyph
+    /// lookups in the loaded font; never a font search, so it is free on
+    /// the path that opens the window.
+    pub fn nirufont_icon(&self, icon: char) -> bool {
+        self.text.is_nirufont() && self.text.covers(icon)
+    }
+
     /// Copy the finished frame to the window in one request.
     ///
     /// A renderer created with `direct` has already drawn on the window.
@@ -353,8 +361,10 @@ fn split(colour: u32) -> (u32, u32, u32) {
     ((colour >> 16) & 255, (colour >> 8) & 255, colour & 255)
 }
 
-/// The monospaced font NIRUWM and the bar use, as `fc-match` finds it.
-const MONO: &str = "JetBrainsMono Nerd Font,DejaVu Sans Mono:style=Regular";
+/// The suite's monospaced font, as `fc-match` finds it: Nirufont Mono, then
+/// the fonts before it (JetBrainsMono Nerd Font, JetBrains Mono, DejaVu Sans
+/// Mono) for a computer without Nirufont.
+const MONO: &str = nirukit::look::MONO_PATTERN;
 
 /// The usual paths of a monospaced font across distributions, for a machine
 /// without fontconfig.

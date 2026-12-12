@@ -578,6 +578,21 @@ impl Ui {
         } else {
             pal.foreground
         };
+        // The view's icon before the title, with Nirufont (a 2-cell icon
+        // draws over the first of the two spaces after it).
+        let query = match view_icon(&self.mode, title, self.web_mode)
+            .filter(|i| self.renderer.nirufont_icon(*i))
+        {
+            Some(i) => {
+                let gap = if nirukit::icons::cells(i) == Some(2) {
+                    "  "
+                } else {
+                    " "
+                };
+                format!("{i}{gap}{query}")
+            }
+            None => query,
+        };
         self.renderer.line(
             &self.c,
             self.gc,
@@ -2433,6 +2448,68 @@ pub(crate) fn row_icon(item: &Item, tone: u8) -> Option<Icon> {
     colors::swatch(&item.key).map(Icon::Swatch)
 }
 
+/// The Nirufont icon of a view, for its title line: by the view's mode, else
+/// by the title the rows gave it (the actions catalogue's sub-views).
+pub(crate) fn view_icon(mode: &str, title: &str, web: bool) -> Option<char> {
+    use nirukit::icons as nf;
+    if web {
+        return Some(nf::VIEW_WEB);
+    }
+    let by_mode = match mode {
+        "apps" => Some(nf::VIEW_APPS),
+        "windows" => Some(nf::VIEW_WINDOWS),
+        "quick" => Some(nf::VIEW_QUICK),
+        "clipboard" => Some(nf::VIEW_CLIPBOARD),
+        "microphone" => Some(nf::VIEW_MICROPHONE),
+        "bluetooth" | "bluetooth-pair" => Some(nf::VIEW_BLUETOOTH),
+        "tailscale" => Some(nf::VIEW_TAILSCALE),
+        "displays" => Some(nf::VIEW_DISPLAYS),
+        "power" => Some(nf::VIEW_POWER),
+        "keys" => Some(nf::VIEW_KEYS),
+        "settings" => Some(nf::VIEW_SETTINGS),
+        "themes" => Some(nf::VIEW_THEMES),
+        "timing" => Some(nf::VIEW_TIMING),
+        "input" => Some(nf::VIEW_INPUT),
+        "bar" => Some(nf::VIEW_BAR),
+        "screensaver" => Some(nf::VIEW_SCREENSAVER),
+        "demos" => Some(nf::VIEW_DEMOS),
+        "modes" => Some(nf::VIEW_MODES),
+        "wifi" => Some(nf::VIEW_WIFI),
+        "wired" => Some(nf::VIEW_WIRED),
+        "sound" => Some(nf::VIEW_SOUND),
+        "clip" => Some(nf::VIEW_CAPTURE),
+        "health" => Some(nf::VIEW_HEALTH),
+        "agent" => Some(nf::VIEW_AGENT),
+        "share" | "share-pair" => Some(nf::VIEW_SHARE),
+        "emoji" => Some(nf::VIEW_EMOJI),
+        "colors" => Some(nf::VIEW_COLORS),
+        "files" => Some(nf::VIEW_FILES),
+        "manual" => Some(nf::VIEW_MANUAL),
+        "note" => Some(nf::VIEW_NOTE),
+        "search" | "actions" | "system-actions" => Some(nf::VIEW_SEARCH),
+        m if m.starts_with(crate::modes::remote::MODE) => Some(nf::VIEW_REMOTE),
+        _ => None,
+    };
+    by_mode.or(match title {
+        "Keybindings" => Some(nf::VIEW_KEYS),
+        "NIRUX Settings" => Some(nf::VIEW_SETTINGS),
+        "Input devices" => Some(nf::VIEW_INPUT),
+        "Themes" => Some(nf::VIEW_THEMES),
+        "Idle and lock timing" => Some(nf::VIEW_TIMING),
+        "Microphone controls" => Some(nf::VIEW_MICROPHONE),
+        "Displays" => Some(nf::VIEW_DISPLAYS),
+        "Bluetooth" => Some(nf::VIEW_BLUETOOTH),
+        "Quick Settings" => Some(nf::VIEW_QUICK),
+        "NIRU Share" => Some(nf::VIEW_SHARE),
+        "Clipboard History" => Some(nf::VIEW_CLIPBOARD),
+        "Tailscale" => Some(nf::VIEW_TAILSCALE),
+        "Power" => Some(nf::VIEW_POWER),
+        "Search applications" => Some(nf::VIEW_APPS),
+        "Search apps and actions" => Some(nf::VIEW_SEARCH),
+        _ => None,
+    })
+}
+
 pub(crate) fn truncate(text: &str, max_chars: i16) -> String {
     let max_chars = max_chars.max(1) as usize;
     let count = text.chars().count();
@@ -2483,6 +2560,18 @@ pub(crate) fn no_match_lines(query: &str) -> [String; 2] {
 #[cfg(test)]
 mod hint_tests {
     use super::mode_hint;
+
+    #[test]
+    fn every_view_has_a_nirufont_icon() {
+        for view in crate::VIEWS {
+            let icon = super::view_icon(view, "", false).unwrap_or_else(|| panic!("{view}"));
+            assert!(nirukit::icons::is_icon(icon), "{view}");
+        }
+        assert_eq!(
+            super::view_icon("search", "Search the web", true),
+            Some(nirukit::icons::VIEW_WEB)
+        );
+    }
 
     #[test]
     fn the_files_hint_follows_files_enabled() {

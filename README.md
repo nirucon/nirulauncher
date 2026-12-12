@@ -59,7 +59,8 @@ second, competing settings implementation.
   offers *Play demo*, which plays the default demo.
 - Modes view (`--modes`, *Modes* in NIRU Actions and NIRUX Settings): the
   desktop modes of NIRUWM (normal, focus, meeting, present, studio, game)
-  with icon, description and the active one first; Enter turns one on or
+  with icon (Nirufont's mode icons when installed), description and the
+  active one first; Enter turns one on or
   ends the active one, and focus can take a timer of 25, 50 or 90 minutes.
 - Remote view (`--remote`, *Remote* in NIRU Actions and *Remote desktop…* in
   the Tailscale view): NIRUREMOTE's saved connections, grouped, then the
@@ -91,7 +92,9 @@ second, competing settings implementation.
 ## Requirements
 
 - Debian, Arch or Void Linux (glibc), x86_64, with X11.
-- A monospaced font through fontconfig, or `font_path`.
+- A monospaced font through fontconfig, or `font_path`: Nirufont Mono by
+  default (with its view icons), else JetBrainsMono Nerd Font, JetBrains
+  Mono or DejaVu Sans Mono.
 - Optional: Noto Color Emoji for color emoji (without it the picker shows
   names and the text symbols), `niructl` (NIRUWM) for actions and settings, NetworkManager or
   `wpa_supplicant` for Wi-Fi, `xclip` for the calculator, `opencode` for the

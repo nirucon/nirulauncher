@@ -240,24 +240,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "nirufont-icons"
+version = "0.1.0"
+source = "git+https://github.com/nirucon/nirufont?tag=v0.1.0#5a1d22797073af51c67d63cde1c6739b36488b07"
+
+[[package]]
 name = "niruicons"
 version = "0.1.1"
 source = "git+https://github.com/nirucon/niruicons?tag=v0.1.1#e77a5d8ed045fb70bfd95811c09f6cdefd729aeb"
 
 [[package]]
 name = "nirukit"
-version = "0.7.0"
-source = "git+https://github.com/nirucon/nirukit?tag=v0.7.0#d4b1ef0e124f01bcea5a88e3a9a23271921937e8"
+version = "0.11.0"
+source = "git+https://github.com/nirucon/nirukit?tag=v0.11.0#b83fa55c951c28262b5c44bd6b1d326a21a498d1"
 dependencies = [
  "ab_glyph",
  "libc",
+ "nirufont-icons",
  "toml",
  "x11rb",
 ]
 
 [[package]]
 name = "nirulauncher"
-version = "0.29.2"
+version = "0.30.0"
 dependencies = [
  "indexmap",
  "libc",

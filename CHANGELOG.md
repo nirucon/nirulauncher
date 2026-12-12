@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.30.0 (2026-12-12)
+
+### Changed
+
+- **Nirufont Mono is the launcher's font.** The font comes from the suite's
+  pattern (`nirukit::look::MONO_PATTERN`: Nirufont Mono, JetBrainsMono Nerd
+  Font, JetBrains Mono, DejaVu Sans Mono), so the old fonts remain the
+  fallback on a computer without Nirufont; `font_path` still wins. The
+  launcher, NIRUPANEL and the dmenu mode stay monospaced (their grid is the
+  font's cell), so Nirufont Mono, not Sans, is used throughout.
+- **View icons.** With Nirufont the title line of every view starts with its
+  Nirufont icon (view-apps, view-windows, view-web, view-wifi, view-power,
+  ...; the actions catalogue's sub-views by their title). Without Nirufont
+  the title line is as before. The check is two glyph lookups in the font
+  already loaded: no font search on the path that opens the window.
+- **Modes view icons** from Nirufont (mode-normal, mode-focus, ...; Solid for
+  the active mode) when an installed font has them; else NIRUWM's own glyph
+  as before, or the name alone.
+- NIRUKIT 0.11.0 (was 0.7.0).
 ## 0.29.2 (2026-12-09)
 
 ### Fixed

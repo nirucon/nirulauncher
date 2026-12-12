@@ -142,18 +142,34 @@ fn glyphs_installed(icon: &str) -> bool {
     })
 }
 
+/// The Nirufont icon of a mode (`mode-focus`, ...; Solid for the active
+/// one), when an installed font has it; else NIRUWM's own glyph is used as
+/// before. The icons are two cells wide: the first of the two spaces after
+/// it is drawn over.
+fn nirufont_icon(m: &Mode) -> Option<char> {
+    // The tests keep NIRUWM's glyphs (no font is asked for there).
+    mode_icon(m, |c| !cfg!(test) && glyphs_installed(&c.to_string()))
+}
+
+fn mode_icon(m: &Mode, installed: impl Fn(char) -> bool) -> Option<char> {
+    use nirukit::icons as nf;
+    let icon = nf::by_name(&format!("mode-{}", m.name))?;
+    let icon = if m.active { nf::solid(icon) } else { icon };
+    installed(icon).then_some(icon)
+}
+
 /// The rows: the active mode first, then the others in NIRUWM's order,
 /// then a timer row for each mode that takes minutes.
 pub(crate) fn items_from(modes: &[Mode], minutes: &dyn Fn(&str) -> u32) -> Vec<Item> {
     if modes.is_empty() {
         return unavailable("This NIRUWM lists no modes; run nirux update".into());
     }
-    let line = |m: &Mode| {
-        if m.icon.trim().is_empty() || !glyphs_installed(m.icon.trim()) {
+    let line = |m: &Mode| match nirufont_icon(m) {
+        Some(i) => format!("{i}  {}", m.title()),
+        None if m.icon.trim().is_empty() || !glyphs_installed(m.icon.trim()) => {
             m.title().to_string()
-        } else {
-            format!("{}  {}", m.icon.trim(), m.title())
         }
+        None => format!("{}  {}", m.icon.trim(), m.title()),
     };
     let words = |m: &Mode| format!("mode modes {} {} {}", m.name, m.label, m.description);
     let mut items = Vec::new();
@@ -437,5 +453,28 @@ mod tests {
         let rows = items_from(&[], &|_| 0);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].key, UNAVAILABLE);
+    }
+
+    #[test]
+    fn nirufont_mode_icons_are_used_when_a_font_has_them() {
+        use nirukit::icons as nf;
+        let mode = |name: &str, active: bool| Mode {
+            name: name.into(),
+            label: String::new(),
+            icon: "F".into(),
+            description: String::new(),
+            active,
+            takes_minutes: false,
+        };
+        assert_eq!(
+            mode_icon(&mode("focus", false), |_| true),
+            Some(nf::MODE_FOCUS)
+        );
+        assert_eq!(
+            mode_icon(&mode("focus", true), |_| true),
+            Some(nf::solid(nf::MODE_FOCUS))
+        );
+        assert_eq!(mode_icon(&mode("focus", false), |_| false), None);
+        assert_eq!(mode_icon(&mode("custom", false), |_| true), None);
     }
 }
