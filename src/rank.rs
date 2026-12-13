@@ -202,11 +202,15 @@ pub(crate) fn ranked_for_mode(
     if mode == "modes" {
         // NIRUWM puts an icon before every mode's label and gives most modes
         // a timer row whose name starts with the label, so typing a mode's
-        // name would rank its timer first. Mode rows go before timer rows;
-        // "focus timer" still finds only the timer.
+        // name would rank its timer first. Mode rows go before timer rows
+        // and the "save as default" row; "focus timer" still finds only
+        // the timer.
         let mut base = ranked(items, query, usage, false);
-        base.order
-            .sort_by_key(|&i| items[i].key.starts_with(crate::modes::workmodes::TIMER));
+        base.order.sort_by_key(|&i| {
+            let key = &items[i].key;
+            key.starts_with(crate::modes::workmodes::TIMER)
+                || key == crate::modes::workmodes::BASELINE
+        });
         return base;
     }
     if mode == "emoji" {

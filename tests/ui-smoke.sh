@@ -391,4 +391,53 @@ while kill -0 "$LAUNCHER" 2>/dev/null; do
   sleep 0.05
 done
 LAUNCHER=""
+# The 0.15.24 mode list: Default returns with `mode default`, Focus starts
+# with 25 minutes, and "Save current as this computer's default" asks first.
+cat > "$T/bin/niructl" <<'MODES'
+#!/bin/sh
+if [ "$*" = "mode list --json" ]; then
+  printf '%s\n' '[{"name":"default","label":"Default","icon":"","nirufont":"mode-normal","description":"","active":false,"takes_minutes":false,"minutes":0,"bar":"full","custom":false},{"name":"focus","label":"Focus","icon":"","nirufont":"mode-focus","description":"Do not disturb","active":false,"takes_minutes":true,"minutes":0,"bar":"quiet","custom":false},{"name":"strict","label":"Strict focus","icon":"","nirufont":"eye-off","description":"Everything held","active":true,"takes_minutes":true,"minutes":0,"bar":"strict","custom":false},{"name":"evening","label":"Evening","icon":"","nirufont":"night-light","description":"Warm","active":false,"takes_minutes":true,"minutes":0,"bar":"full","custom":false}]'
+  exit 0
+fi
+printf '%s\n' "$*" >> "$ARGS_FILE"
+MODES
+chmod +x "$T/bin/niructl"
+rm -f "$ARGS_FILE"
+"$BIN" --modes >"$T/out" 2>"$T/err" &
+LAUNCHER=$!
+i=0
+while ! xdotool search --name '^NIRULANCHER$' >/dev/null 2>&1; do
+  i=$((i + 1)); [ "$i" -gt 100 ] && { cat "$T/err"; echo 'FAIL new modes view'; exit 1; }
+  sleep 0.05
+done
+sleep 0.3
+wait_call() { # EXPECTED: the next niructl call
+  i=0
+  while ! grep -qxF "$1" "$ARGS_FILE" 2>/dev/null; do
+    i=$((i + 1)); [ "$i" -gt 100 ] && { echo "FAIL expected '$1', got: $(cat "$ARGS_FILE" 2>/dev/null)"; exit 1; }
+    sleep 0.05
+  done
+  rm -f "$ARGS_FILE"
+}
+xdotool type --delay 20 'strict'
+xdotool key Return
+wait_call 'mode default'
+xdotool key --repeat 20 --delay 5 BackSpace
+xdotool type --delay 20 'focus'
+xdotool key Return
+wait_call 'mode set focus --minutes 25'
+xdotool key --repeat 20 --delay 5 BackSpace
+xdotool type --delay 20 'save current'
+xdotool key Return
+sleep 0.4
+[ ! -s "$ARGS_FILE" ] || { echo "FAIL the baseline was saved without asking: $(cat "$ARGS_FILE")"; exit 1; }
+xdotool key Return
+wait_call 'mode baseline save'
+xdotool key Escape
+i=0
+while kill -0 "$LAUNCHER" 2>/dev/null; do
+  i=$((i + 1)); [ "$i" -gt 100 ] && { echo 'FAIL Escape in new Modes'; exit 1; }
+  sleep 0.05
+done
+LAUNCHER=""
 echo "PASS ui-smoke"

@@ -814,6 +814,7 @@ impl Ui {
                     Action::ResetBar => "reset the bar configuration",
                     Action::UndoSettings => "undo the last settings change",
                     Action::ForgetWifi(_) => "forget this network",
+                    Action::SaveModeBaseline => "save the current state as this computer's default",
                 }
             )
         } else if self.number_edit.is_some() {
@@ -1761,6 +1762,11 @@ impl Ui {
                             "undo".into(),
                             "--yes".into(),
                         ]],
+                        Action::SaveModeBaseline => {
+                            self.confirm = None;
+                            self.save_mode_baseline()?;
+                            return Ok(true);
+                        }
                         Action::ForgetWifi(ssid) => {
                             self.confirm = None;
                             self.start_wifi_job(format!("Forgetting {ssid}…"), move || {

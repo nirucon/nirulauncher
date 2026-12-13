@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **The new work modes in the Modes view.** It reads the 0.15.24 mode list
+  (Default, Meeting, Focus, Strict focus, Studio, Evening, Present, Game and
+  custom modes, shown under *Your modes*) with each mode's Nirufont icon
+  from the list's `nirufont` field (Solid for the active one). Enter on the
+  active mode or on Default runs `niructl mode default`. Focus and Strict
+  focus offer 25 minutes first; a mode's configured timer (`minutes`) wins.
+- **Save current as this computer's default**: a row in the Modes view that
+  asks for a second Enter, then runs `niructl mode baseline save`.
+- **Modes in the main search**: typing "meeting", "focus", "strict" or
+  "evening" offers *Meeting mode*, *Focus mode* (25 min), *Strict focus*
+  (25 min) or *Evening mode*; "default mode" returns to the normal state.
+
+### Compatibility
+
+- An older NIRUWM (whose list starts with `normal`) keeps working: Enter
+  ends a mode with `niructl mode clear`, and there is no baseline row.
+
 ## 0.30.0 (2026-12-12)
 
 ### Changed

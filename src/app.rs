@@ -20,6 +20,9 @@ pub(crate) enum Action {
     ResetBar,
     UndoSettings,
     ForgetWifi(String),
+    /// `niructl mode baseline save`: the current state becomes this
+    /// computer's default for the work modes.
+    SaveModeBaseline,
 }
 
 #[derive(Clone)]

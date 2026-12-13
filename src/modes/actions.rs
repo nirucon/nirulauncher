@@ -1320,6 +1320,7 @@ pub(crate) fn picker_rows() -> Vec<Item> {
         crate::modes::remote::action_item(),
     ]
     .into_iter()
+    .chain(crate::modes::workmodes::search_rows())
     .chain(crate::modes::demos::action_items())
     .collect()
 }
