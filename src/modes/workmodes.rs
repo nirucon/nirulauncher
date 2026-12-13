@@ -427,7 +427,7 @@ pub(crate) fn search_rows() -> Vec<Item> {
         row(
             "strict",
             "Strict focus",
-            "25 min · everything held, only the clock in the bar · Super+Shift+Escape ends it",
+            "25 min · everything held, only the clock in the bar · Super+Ctrl+Escape ends it",
             "deep focus hold fokus",
             &["mode", "set", "strict", "--minutes", "25"],
         ),

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.1 (2026-12-13)
+
+### Fixed
+
+- The Strict focus row named the wrong key: Super+Ctrl+Escape ends it
+  (Super+Shift+Escape suspends).
+
 ## 0.31.0 (2026-12-13)
 
 ### Added
