@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.32.0 (2026-12-14)
+
+### Added
+
+- **Battery timers in Idle and lock**: *Screen saver after (battery)*, *Lock
+  after screen saver (battery)* and *Display off after lock (battery)* from
+  `niructl timing show` (NIRUWM 0.48); Enter changes them with `niructl
+  timing set`. An older NIRUWM, which has no battery timers, shows the three
+  rows as before.
+
 ## 0.31.1 (2026-12-13)
 
 ### Fixed

@@ -817,6 +817,21 @@ pub(crate) fn timing_items() -> Vec<Item> {
             "Display off after lock",
             "Minutes after locking before the display sleeps",
         ),
+        (
+            "screensaver_timeout_battery",
+            "Screen saver after (battery)",
+            "Idle minutes before the screen saver on battery",
+        ),
+        (
+            "lock_after_screensaver_battery",
+            "Lock after screen saver (battery)",
+            "Minutes the screen saver stays up before locking on battery",
+        ),
+        (
+            "dpms_off_after_lock_battery",
+            "Display off after lock (battery)",
+            "Minutes after locking before the display sleeps on battery",
+        ),
     ];
     let mut values: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     match providers::output("niructl", &["timing", "show"]) {
@@ -857,6 +872,8 @@ pub(crate) fn timing_items() -> Vec<Item> {
     }
     specs
         .into_iter()
+        // An older NIRUWM (before 0.48) has no battery timers.
+        .filter(|(key, _, _)| !key.ends_with("_battery") || values.contains_key(*key))
         .map(|(key, label, detail)| {
             let value = values.get(key).cloned().unwrap_or_else(|| "?".into());
             Item {
