@@ -59,6 +59,9 @@ fn cycle(key: &str) -> &'static [&'static str] {
         "visual" => &["auto", "cava", "quotes", "none"],
         "photos_seconds" => &["10", "20", "30", "60", "120"],
         "afkclock.style" => &["vfd", "amber", "flip", "accent"],
+        "ready.palette" => &["theme", "classic", "amber", "green", "mono"],
+        "ready.border" => &["wide", "narrow", "off"],
+        "ready.crt" => &["subtle", "strong", "off"],
         _ => &["true", "false"],
     }
 }
@@ -239,6 +242,41 @@ pub(crate) fn items_from(scenes: &[Scene], settings: &[(String, String)]) -> Vec
         "AFK 00:42 under the afkclock scene's clock",
     );
     setting(
+        "ready.palette",
+        "ready colours",
+        "Enter steps through theme, classic, amber, green and mono (the ready scene)",
+    );
+    setting(
+        "ready.border",
+        "ready border",
+        "Enter steps through wide, narrow and off",
+    );
+    setting(
+        "ready.crt",
+        "ready CRT",
+        "Enter steps through subtle, strong and off: curvature and scanlines",
+    );
+    setting(
+        "ready.logo",
+        "ready logo",
+        "The NIRUX logo in block graphics at the top",
+    );
+    setting(
+        "ready.afk",
+        "ready time away",
+        "AFK 00:42 in the ready scene's program",
+    );
+    setting(
+        "ready.real_figures",
+        "ready real figures",
+        "This machine's memory and uptime instead of 64K RAM SYSTEM",
+    );
+    setting(
+        "follow_lock",
+        "Follow the lock",
+        "Show the lock's own look when it has a matching scene",
+    );
+    setting(
         "reduced_motion",
         "Reduced motion",
         "No fades or drift; the dark line moves once a minute",
@@ -344,6 +382,15 @@ mod tests {
         assert!(items.iter().any(|i| i.name == "afkclock time away: on"));
         assert_eq!(next_value("afkclock.style", "vfd"), "amber");
         assert_eq!(next_value("afkclock.style", "accent"), "vfd");
+        // ready rows only from a NIRUSCREENSAVER that lists them.
+        assert!(!items.iter().any(|i| i.key.contains("ready.")));
+        let newest = format!("{newer}ready.palette\ttheme\nready.crt\tsubtle\nready.logo\ttrue\n");
+        let items = items_from(&parse_scenes(LIST), &parse_settings(&newest));
+        assert!(items.iter().any(|i| i.name == "ready colours: theme"));
+        assert!(items.iter().any(|i| i.name == "ready CRT: subtle"));
+        assert!(items.iter().any(|i| i.name == "ready logo: on"));
+        assert_eq!(next_value("ready.palette", "mono"), "theme");
+        assert_eq!(next_value("ready.crt", "subtle"), "strong");
     }
 
     #[test]

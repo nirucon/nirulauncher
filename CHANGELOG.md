@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.34.0 (2026-12-16)
+
+### Added
+
+- Screensaver view: rows for the `ready` scene (NIRUSCREENSAVER 0.32):
+  its colours (theme, classic, amber, green, mono), border (wide, narrow,
+  off) and CRT (subtle, strong, off) step with Enter; the logo, the time
+  away and the real figures toggle. A "Follow the lock" row toggles
+  `follow_lock`. The rows appear only when the installed NIRUSCREENSAVER
+  lists the settings; the scene itself comes from its list.
+
 ## 0.33.0 (2026-12-16)
 
 ### Added
