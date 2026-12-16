@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.33.0 (2026-12-16)
+
+### Added
+
+- **Screensaver view: afkclock rows.** With NIRUSCREENSAVER 0.31 the view
+  lists the new `afkclock` scene (from `niruscreensaver --list`, as every
+  scene) and two settings: *afkclock style* (Enter steps through vfd,
+  amber, flip and accent) and *afkclock time away* (on or off). An older
+  NIRUSCREENSAVER lists neither and the view is as before.
+
 ## 0.32.0 (2026-12-14)
 
 ### Added

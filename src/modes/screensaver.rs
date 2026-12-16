@@ -58,6 +58,7 @@ fn cycle(key: &str) -> &'static [&'static str] {
         "layout" => &["cava", "minimal", "terminal", "runic", "corner"],
         "visual" => &["auto", "cava", "quotes", "none"],
         "photos_seconds" => &["10", "20", "30", "60", "120"],
+        "afkclock.style" => &["vfd", "amber", "flip", "accent"],
         _ => &["true", "false"],
     }
 }
@@ -228,6 +229,16 @@ pub(crate) fn items_from(scenes: &[Scene], settings: &[(String, String)]) -> Vec
         "Enter steps through 10, 20, 30, 60 and 120",
     );
     setting(
+        "afkclock.style",
+        "afkclock style",
+        "Enter steps through vfd, amber, flip and accent (the afkclock scene)",
+    );
+    setting(
+        "afkclock.afk",
+        "afkclock time away",
+        "AFK 00:42 under the afkclock scene's clock",
+    );
+    setting(
         "reduced_motion",
         "Reduced motion",
         "No fades or drift; the dark line moves once a minute",
@@ -325,6 +336,14 @@ mod tests {
         assert!(!items.iter().any(|i| i.key == "saver:shuffle:shuffle"));
         assert!(items.iter().any(|i| i.name == "Seconds per photo: 20 s"));
         assert!(items.iter().any(|i| i.name == "Reduced motion: off"));
+        // An older NIRUSCREENSAVER lists no afkclock settings: no rows.
+        assert!(!items.iter().any(|i| i.key.contains("afkclock")));
+        let newer = format!("{SETTINGS}afkclock.style\tvfd\nafkclock.afk\ttrue\n");
+        let items = items_from(&parse_scenes(LIST), &parse_settings(&newer));
+        assert!(items.iter().any(|i| i.name == "afkclock style: vfd"));
+        assert!(items.iter().any(|i| i.name == "afkclock time away: on"));
+        assert_eq!(next_value("afkclock.style", "vfd"), "amber");
+        assert_eq!(next_value("afkclock.style", "accent"), "vfd");
     }
 
     #[test]
