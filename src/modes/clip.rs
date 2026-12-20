@@ -67,17 +67,13 @@ pub(crate) fn clip_static_items() -> Vec<Item> {
 
 /// The fixed rows; `mic` (`--mic-channels`, `--mic`) is added to the rows that
 /// record the microphone.
-/// Search words of the fixed rows.
-const CLIP_KEYWORDS: &str = "record recording screen webcam capture video spela in podcast sound \
-                             replay draw annotate tools trim compress convert gif editor";
-
 fn clip_static_items_with(mic: &[String]) -> Vec<Item> {
     let spawn = |key: &str, name: &str, detail: &str, args: &[&str]| Item {
         key: key.into(),
         group: "Capture".into(),
         name: name.into(),
         detail: detail.into(),
-        keywords: CLIP_KEYWORDS.into(),
+        keywords: "record recording screen webcam capture video spela in".into(),
         favorite: false,
         target: Target::Spawn {
             argv: std::iter::once("niruclip".to_string())
@@ -92,6 +88,11 @@ fn clip_static_items_with(mic: &[String]) -> Vec<Item> {
             terminal: false,
             path: None,
         },
+    };
+    // Rows with search words of their own.
+    let words = |mut item: Item, extra: &str| {
+        item.keywords = format!("{} {extra}", item.keywords);
+        item
     };
     let items = vec![
         spawn(
@@ -176,57 +177,78 @@ fn clip_static_items_with(mic: &[String]) -> Vec<Item> {
                 "3",
             ],
         ),
-        spawn(
-            "clip:audio",
-            "Sound only",
-            "Microphone, treated for speech · a podcast (.mka)",
-            &["--audio-only", "--audio", "mic", "--countdown", "3"],
+        words(
+            spawn(
+                "clip:audio",
+                "Sound only",
+                "Microphone, treated for speech · a podcast (.mka)",
+                &["--audio-only", "--audio", "mic", "--countdown", "3"],
+            ),
+            "podcast sound audio voice ljud",
         ),
-        spawn(
-            "clip:tutorial",
-            "Tutorial",
-            "Screen + microphone, shortcuts and clicks shown, zoomed copy",
-            &[
-                "--full",
-                "--audio",
-                "mic",
-                "--show-keys",
-                "shortcuts",
-                "--show-clicks",
-                "--zoom-clicks",
-                "--countdown",
-                "3",
-            ],
+        words(
+            spawn(
+                "clip:tutorial",
+                "Tutorial",
+                "Screen + microphone, shortcuts and clicks shown, zoomed copy",
+                &[
+                    "--full",
+                    "--audio",
+                    "mic",
+                    "--show-keys",
+                    "shortcuts",
+                    "--show-clicks",
+                    "--zoom-clicks",
+                    "--countdown",
+                    "3",
+                ],
+            ),
+            "tutorial keys clicks zoom guide",
         ),
-        spawn(
-            "clip:annotate",
-            "Draw on screen",
-            "Pen, arrow, box, ellipse · Esc keeps it, Q closes · Super+Alt+A",
-            &["--annotate", "toggle"],
+        words(
+            spawn(
+                "clip:annotate",
+                "Draw on screen",
+                "Pen, arrow, box, ellipse · Esc keeps it, Q closes · Super+Alt+A",
+                &["--annotate", "toggle"],
+            ),
+            "draw annotate pen arrow rita",
         ),
-        spawn(
-            "clip:replay",
-            "Replay buffer on/off",
-            "Keeps the last 30 s · save with Super+Alt+Print",
-            &["--replay", "toggle"],
+        words(
+            spawn(
+                "clip:replay",
+                "Replay buffer on/off",
+                "Keeps the last 30 s · save with Super+Alt+Print",
+                &["--replay", "toggle"],
+            ),
+            "replay buffer instant",
         ),
-        spawn(
-            "clip:replay-save",
-            "Save replay",
-            "Write the last seconds of the replay buffer to a file",
-            &["--replay", "save"],
+        words(
+            spawn(
+                "clip:replay-save",
+                "Save replay",
+                "Write the last seconds of the replay buffer to a file",
+                &["--replay", "save"],
+            ),
+            "replay save buffer",
         ),
-        spawn(
-            "clip:tools",
-            "Video tools",
-            "Trim, compress, convert, rotate, GIF, merge, speed, sound",
-            &["tools"],
+        words(
+            spawn(
+                "clip:tools",
+                "Video tools",
+                "Trim, compress, convert, rotate, GIF, merge, speed, sound",
+                &["tools"],
+            ),
+            "tools trim cut compress convert rotate gif merge speed shrink",
         ),
-        spawn(
-            "clip:editor",
-            "Video editor",
-            "NIRUCLIP editor: cuts, titles, zoom, keyframes, looks",
-            &["edit"],
+        words(
+            spawn(
+                "clip:editor",
+                "Video editor",
+                "NIRUCLIP editor: cuts, titles, zoom, keyframes, looks",
+                &["edit"],
+            ),
+            "editor edit cut redigera",
         ),
         spawn(
             "clip:stop",
