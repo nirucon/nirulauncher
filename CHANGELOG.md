@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.36.0 (2026-12-20)
+
+### Added
+
+- Share view, for NIRU Share 0.5 (LocalSend): one row per LocalSend device
+  nearby (phones and computers with LocalSend open) that sends the clipboard,
+  or the pending screenshot or recording, to it; a row that turns receiving
+  with LocalSend on or off and says under which name and into which folder.
+  Opening the view lets NIRU Share announce itself, so a phone with LocalSend
+  open shows up the next time. Received LocalSend items say so, and a
+  transfer of several files opens its folder.
+
 ## 0.35.0 (2026-12-20)
 
 ### Added

@@ -215,6 +215,39 @@ pub(crate) fn share_items() -> Vec<Item> {
             },
         });
     }
+    // LocalSend (NIRUSHARE 0.5.0+): phones and computers with LocalSend
+    // nearby, and receiving on or off. Older NIRUSHARE: no rows.
+    let ls_status = providers::output("nirushare", &["localsend", "status", "--json"])
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| serde_json::from_slice::<serde_json::Value>(&out.stdout).ok());
+    if ls_status.is_some() {
+        let ls_devices = providers::output("nirushare", &["localsend", "devices", "--json"])
+            .ok()
+            .and_then(|out| serde_json::from_slice::<serde_json::Value>(&out.stdout).ok())
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        // Devices that have LocalSend open answer an announcement and show
+        // up the next time this view opens. Fire and forget.
+        if ls_status.as_ref().and_then(|s| s.get("enabled")) == Some(&serde_json::Value::Bool(true))
+        {
+            if let Ok(mut child) = std::process::Command::new("nirushare")
+                .args(["localsend", "announce"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+            {
+                std::thread::spawn(move || child.wait());
+            }
+        }
+        items.extend(localsend_rows(
+            ls_status.as_ref(),
+            &ls_devices,
+            &payload_args,
+            noun,
+        ));
+    }
     // Discord webhooks (NIRUSHARE 0.4.0+): one row per configured name. A
     // row opens a preview view; nothing is sent from this list.
     for name in discord_webhooks() {
@@ -257,6 +290,11 @@ pub(crate) fn share_items() -> Vec<Item> {
             .unwrap_or("unknown");
         let name = item.get("name").and_then(|v| v.as_str()).unwrap_or(kind);
         let command = if kind == "text" { "copy" } else { "open" };
+        let via = if item.get("via").and_then(|v| v.as_str()) == Some("localsend") {
+            " · LocalSend"
+        } else {
+            ""
+        };
         items.push(Item {
             key: format!("share:inbox:{id}"),
             group: "NIRU Share".into(),
@@ -266,8 +304,14 @@ pub(crate) fn share_items() -> Vec<Item> {
                 name,
                 sender
             ),
-            detail: format!("Received {kind}"),
-            keywords: format!("share inbox received {sender} {kind}"),
+            detail: match kind {
+                "files" => format!("Received files{via} · opens the folder"),
+                _ => format!("Received {kind}{via}"),
+            },
+            keywords: format!(
+                "share inbox received {sender} {kind}{}",
+                via.replace(" · ", " ")
+            ),
             favorite: false,
             target: Target::Spawn {
                 argv: vec!["nirushare".into(), command.into(), id.into()],
@@ -277,6 +321,108 @@ pub(crate) fn share_items() -> Vec<Item> {
         });
     }
     items
+}
+
+/// The LocalSend rows of the Share view, from `nirushare localsend status
+/// --json` and `devices --json`: send the clipboard (or the pending file)
+/// to each device seen, and turn receiving on or off.
+pub(crate) fn localsend_rows(
+    status: Option<&serde_json::Value>,
+    devices: &[serde_json::Value],
+    payload_args: &[String],
+    noun: &str,
+) -> Vec<Item> {
+    let mut rows = Vec::new();
+    let Some(status) = status else {
+        return rows;
+    };
+    let s = |k: &str| status.get(k).and_then(|v| v.as_str()).unwrap_or_default();
+    let enabled = status.get("enabled").and_then(|v| v.as_bool()) == Some(true);
+    for d in devices {
+        let (Some(alias), Some(fp)) = (
+            d.get("alias").and_then(|v| v.as_str()),
+            d.get("fingerprint").and_then(|v| v.as_str()),
+        ) else {
+            continue;
+        };
+        if fp.is_empty()
+            || fp.len() > 128
+            || !fp.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            continue;
+        }
+        let model = d.get("model").and_then(|v| v.as_str()).unwrap_or_default();
+        let known = d.get("known").and_then(|v| v.as_bool()) == Some(true);
+        rows.push(Item {
+            key: format!("share:localsend:{fp}"),
+            group: "NIRU Share".into(),
+            name: format!("Share {noun} with {alias}"),
+            detail: format!(
+                "LocalSend{}{} · open LocalSend there",
+                if model.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {model}")
+                },
+                if known { " · known" } else { "" }
+            ),
+            keywords: format!("share localsend phone send {alias} {model} {noun}"),
+            favorite: false,
+            target: Target::Spawn {
+                argv: ["nirushare", "localsend", "send", "--to", fp]
+                    .iter()
+                    .map(|a| a.to_string())
+                    .chain(payload_args.iter().cloned())
+                    .collect(),
+                terminal: false,
+                path: None,
+            },
+        });
+    }
+    let alias = s("alias");
+    let (name, detail, verb) = if enabled {
+        let state = match s("state") {
+            "paused" => "paused while the LocalSend app is open".to_string(),
+            "on" => format!("visible as {alias}"),
+            other => other.to_string(),
+        };
+        (
+            "Stop receiving with LocalSend".to_string(),
+            format!("On · {state} · files go to {}", s("folder")),
+            "off",
+        )
+    } else {
+        (
+            "Receive with LocalSend".to_string(),
+            format!("Phones with LocalSend can send to this computer as {alias}"),
+            "on",
+        )
+    };
+    rows.push(Item {
+        key: "share:localsend:toggle".into(),
+        group: "NIRU Share".into(),
+        name,
+        detail,
+        keywords: "share localsend receive phone airdrop on off".into(),
+        favorite: false,
+        target: Target::Spawn {
+            argv: vec!["nirushare".into(), "localsend".into(), verb.into()],
+            terminal: false,
+            path: None,
+        },
+    });
+    if enabled && devices.is_empty() {
+        rows.push(Item {
+            key: "share:localsend:none".into(),
+            group: "NIRU Share".into(),
+            name: "No LocalSend devices seen yet".into(),
+            detail: "Open LocalSend on the phone, then open Share again".into(),
+            keywords: "share localsend phone devices".into(),
+            favorite: false,
+            target: Target::Info,
+        });
+    }
+    rows
 }
 
 /// The view that previews one item for one Discord webhook:
@@ -1965,6 +2111,42 @@ mod wallpaper_tests {
     /// The environment is process-wide, so these tests run one at a time.
     fn lock() -> std::sync::MutexGuard<'static, ()> {
         crate::test_env_lock()
+    }
+
+    #[test]
+    fn localsend_rows_send_to_each_device_and_toggle() {
+        let status = serde_json::json!({"enabled": true, "state": "on", "alias": "othala", "folder": "/home/u/Downloads"});
+        let devices = vec![
+            serde_json::json!({"alias": "Pixel", "fingerprint": "AB12", "model": "Google", "known": true}),
+            serde_json::json!({"alias": "Bad", "fingerprint": "x;rm -rf"}),
+        ];
+        let args = vec!["--clipboard".to_string()];
+        let rows = super::localsend_rows(Some(&status), &devices, &args, "clipboard");
+        assert_eq!(rows.len(), 2, "the bad fingerprint is skipped");
+        assert_eq!(rows[0].name, "Share clipboard with Pixel");
+        assert!(rows[0].detail.contains("known"));
+        match &rows[0].target {
+            crate::Target::Spawn { argv, .. } => assert_eq!(
+                argv,
+                &[
+                    "nirushare",
+                    "localsend",
+                    "send",
+                    "--to",
+                    "AB12",
+                    "--clipboard"
+                ]
+            ),
+            _ => panic!("spawn"),
+        }
+        assert_eq!(rows[1].name, "Stop receiving with LocalSend");
+        let off = serde_json::json!({"enabled": false, "alias": "othala"});
+        let rows = super::localsend_rows(Some(&off), &[], &args, "clipboard");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "Receive with LocalSend");
+        assert!(super::localsend_rows(None, &devices, &args, "x").is_empty());
+        let empty = super::localsend_rows(Some(&status), &[], &args, "clipboard");
+        assert_eq!(empty.last().unwrap().key, "share:localsend:none");
     }
 
     #[test]

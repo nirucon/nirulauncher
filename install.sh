@@ -6,7 +6,7 @@
 #   ./install.sh --uninstall remove the binary and the installed config example
 set -eu
 
-VERSION="0.35.0"
+VERSION="0.36.0"
 REPO="${NIRULAUNCHER_REPO:-nirucon/nirulauncher}"
 PREFIX="${NIRULAUNCHER_PREFIX:-$HOME/.local}"
 BINDIR="$PREFIX/bin"
