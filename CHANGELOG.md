@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.35.0 (2026-12-20)
+
+### Added
+
+- Capture view (`--clip`), for NIRUCLIP 0.16: *Sound only* (a podcast from
+  the microphone), *Tutorial* (shortcuts and clicks shown, a copy that zooms
+  to the clicks), *Draw on screen*, *Replay buffer on/off*, *Save replay*,
+  *Video tools* and *Video editor*. The built-in `podcast` and `tutorial`
+  profiles appear with the other profiles.
+
 ## 0.34.0 (2026-12-16)
 
 ### Added

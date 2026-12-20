@@ -189,7 +189,7 @@ Each view can be opened directly:
 | `--remote` | NIRUREMOTE: saved connections by group, then the tailnet's machines with their state (`niruremote connections --json`, `peers --json`, then `peers --refresh --json` in the background; the last answer is cached in `~/.cache/nirulauncher/remote.json` and shown at once). Enter runs `niruremote connect HOST` (a saved connection: `connect ID`, so NIRUREMOTE adds its options and keyring password) with the row's default kind; Ctrl+Enter or Right lists the choices (my screen, a monitor, own desktop, RDP, VNC, SSH, edit, remove with a second Enter, save as a connection, copy the address); Ctrl+R checks the machines again. *Add connection…* asks name, group, target, protocol (Tab cycles), kind, user and password, and runs `niruremote connections add|edit … [--password-stdin]` with the password on standard input only. Without NIRUREMOTE the view says how to install it |
 | `--wifi`, `--wired`, `--bluetooth`, `--tailscale` | Network and devices |
 | `--sound`, `--microphone` | Outputs, inputs, streams, event sounds, microphone test |
-| `--clip` | NIRUCLIP capture profiles, overlays, camera check and preview, MP4/GIF export and sharing, recovery and status, inputs of a multichannel interface |
+| `--clip` | NIRUCLIP capture profiles, overlays, sound only, tutorial (keys and clicks shown), drawing on the screen, the replay buffer, video tools and the editor, camera check and preview, MP4/GIF export and sharing, recovery and status, inputs of a multichannel interface |
 | `--share`, `--share-pair` | NIRUSHARE devices, inbox, pairing and Discord webhooks |
 | `--health` | Installed/running, session, audio, network, display and capture status |
 | `--agent` | Short OpenCode prompt, then a centred terminal |

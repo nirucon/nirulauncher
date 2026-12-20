@@ -67,13 +67,17 @@ pub(crate) fn clip_static_items() -> Vec<Item> {
 
 /// The fixed rows; `mic` (`--mic-channels`, `--mic`) is added to the rows that
 /// record the microphone.
+/// Search words of the fixed rows.
+const CLIP_KEYWORDS: &str = "record recording screen webcam capture video spela in podcast sound \
+                             replay draw annotate tools trim compress convert gif editor";
+
 fn clip_static_items_with(mic: &[String]) -> Vec<Item> {
     let spawn = |key: &str, name: &str, detail: &str, args: &[&str]| Item {
         key: key.into(),
         group: "Capture".into(),
         name: name.into(),
         detail: detail.into(),
-        keywords: "record recording screen webcam capture video spela in".into(),
+        keywords: CLIP_KEYWORDS.into(),
         favorite: false,
         target: Target::Spawn {
             argv: std::iter::once("niruclip".to_string())
@@ -171,6 +175,58 @@ fn clip_static_items_with(mic: &[String]) -> Vec<Item> {
                 "--countdown",
                 "3",
             ],
+        ),
+        spawn(
+            "clip:audio",
+            "Sound only",
+            "Microphone, treated for speech · a podcast (.mka)",
+            &["--audio-only", "--audio", "mic", "--countdown", "3"],
+        ),
+        spawn(
+            "clip:tutorial",
+            "Tutorial",
+            "Screen + microphone, shortcuts and clicks shown, zoomed copy",
+            &[
+                "--full",
+                "--audio",
+                "mic",
+                "--show-keys",
+                "shortcuts",
+                "--show-clicks",
+                "--zoom-clicks",
+                "--countdown",
+                "3",
+            ],
+        ),
+        spawn(
+            "clip:annotate",
+            "Draw on screen",
+            "Pen, arrow, box, ellipse · Esc keeps it, Q closes · Super+Alt+A",
+            &["--annotate", "toggle"],
+        ),
+        spawn(
+            "clip:replay",
+            "Replay buffer on/off",
+            "Keeps the last 30 s · save with Super+Alt+Print",
+            &["--replay", "toggle"],
+        ),
+        spawn(
+            "clip:replay-save",
+            "Save replay",
+            "Write the last seconds of the replay buffer to a file",
+            &["--replay", "save"],
+        ),
+        spawn(
+            "clip:tools",
+            "Video tools",
+            "Trim, compress, convert, rotate, GIF, merge, speed, sound",
+            &["tools"],
+        ),
+        spawn(
+            "clip:editor",
+            "Video editor",
+            "NIRUCLIP editor: cuts, titles, zoom, keyframes, looks",
+            &["edit"],
         ),
         spawn(
             "clip:stop",
